@@ -643,6 +643,59 @@ export interface SourceEvidence {
   page_end?: number
   content_kind: 'text' | 'figure_description' | 'table' | 'mixed'
   evidence_note: string | null
+  source_section_title?: string | null
+  source_provider?: string | null
+  source_url?: string | null
+  source_license?: string | null
+}
+
+export interface HfutSourceCourse {
+  id: string
+  name: string
+  semester: string
+  chapter_count: number
+  source_url: string
+  repository_url: string
+  license: string
+}
+export interface HfutSourceChapterPreview {
+  id: string
+  title: string
+  point_count: number
+  new_points: number
+  duplicate_points: number
+  changed_points: number
+  unchanged_points: number
+}
+export interface HfutSourceImportPreview {
+  source_course_id: string
+  source_course_name: string
+  source_semester: string
+  source_url: string
+  license: string
+  source_revision: string
+  already_imported: boolean
+  chapter_count: number
+  total_points: number
+  new_points: number
+  duplicate_points: number
+  changed_points: number
+  unchanged_points: number
+  missing_points: number
+  chapters: HfutSourceChapterPreview[]
+  note: string
+}
+export interface HfutSourceImportResult {
+  source_course_id: string
+  source_course_name: string
+  created_points: number
+  reused_points: number
+  refreshed_sources: number
+  created_chapters: number
+  missing_upstream_points: number
+  source_revision: string
+  preserved_local_edits: boolean
+  message: string
 }
 
 export interface KnowledgePoint {
@@ -863,6 +916,15 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ decision }) }),
   studyPath: (courseId: string, limit = 12) =>
     request<StudyPath>('/api/courses/' + encodeURIComponent(courseId) + '/study-path?limit=' + limit),
+  hfutSourceCourses: () =>
+    request<HfutSourceCourse[]>('/api/external-sources/hfut-cs-online/courses'),
+  previewHfutSourceImport: (courseId: string, sourceCourseId: string) =>
+    request<HfutSourceImportPreview>('/api/courses/' + encodeURIComponent(courseId)
+      + '/external-sources/hfut-cs-online/' + encodeURIComponent(sourceCourseId) + '/preview'),
+  importHfutSourceCourse: (courseId: string, sourceCourseId: string) =>
+    request<HfutSourceImportResult>('/api/courses/' + encodeURIComponent(courseId)
+      + '/external-sources/hfut-cs-online/' + encodeURIComponent(sourceCourseId) + '/import',
+      {method:'POST',body:JSON.stringify({confirmed:true})}),
   previewSourceChapters: (courseId: string) =>
     request<PDFSourceChapterPreview>('/api/courses/' + encodeURIComponent(courseId)
       + '/source-chapters/preview'),
