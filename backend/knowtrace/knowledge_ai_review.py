@@ -48,7 +48,8 @@ def material(db, kp_id: str) -> dict:
         raise HTTPException(404, "Knowledge point not found")
     point = dict(row)
     all_sources = db.execute("""SELECT s.chunk_id,s.evidence_note,c.content_kind,
-                        c.content_text,c.page_start,d.original_filename,d.course_id
+                        c.content_text,c.page_start,c.source_section_title,
+                        d.original_filename,d.course_id,d.source_provider,d.source_url,d.source_license
                         FROM knowledge_point_sources s
                         JOIN document_chunks c ON c.id=s.chunk_id
                         JOIN documents d ON d.id=c.document_id
@@ -69,7 +70,8 @@ def material(db, kp_id: str) -> dict:
                   if compact(x["canonical_name"]) == compact(point["canonical_name"])]
     # Model context max 2 sources x 1800 characters. No whole-course upload.
     sources = [{**{k:x[k] for k in ("chunk_id","evidence_note","content_kind",
-                                   "page_start","original_filename")},
+                                   "page_start","original_filename","source_section_title",
+                                   "source_provider","source_url","source_license")},
                 "text":x["content_text"][:1800]} for x in full_sources[:2]]
     return {"point":point,"all_sources":full_sources,"sources":sources,
             "duplicates":duplicates,"fingerprint":fingerprint}
