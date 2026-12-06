@@ -3,15 +3,16 @@ import { defineAsyncComponent, ref, watch } from 'vue'
 import { api, type GraphNode } from '../api'
 import {
   ArrowRight, BookOpen, ClipboardCheck, FileText, Network,
-  Sparkles, Layers3, ShieldCheck,
+  Sparkles, Layers3, ShieldCheck, Globe,
 } from '@lucide/vue'
 // Keep heavy PDF/graph modules out of the default learning bundle.
 const DocumentLibrary = defineAsyncComponent(() => import('./DocumentLibrary.vue'))
 const QuestionBank = defineAsyncComponent(() => import('./QuestionBank.vue'))
 const RelationStudio = defineAsyncComponent(() => import('./RelationStudio.vue'))
 const KnowledgeClassification = defineAsyncComponent(() => import('./KnowledgeClassification.vue'))
+const ExternalKnowledgeSources = defineAsyncComponent(() => import('./ExternalKnowledgeSources.vue'))
 
-type Section = 'materials' | 'knowledge' | 'relations' | 'questions'
+type Section = 'materials' | 'knowledge' | 'relations' | 'questions' | 'sources'
 type QuestionMode = 'questions' | 'batch' | 'external'
 
 const props = defineProps<{
@@ -62,6 +63,7 @@ const sectionItems = [
   { id: 'knowledge' as const, label: '知识点', description: '校对与归类', icon: BookOpen },
   { id: 'relations' as const, label: '知识关系', description: '提取、审核与学习路线', icon: Network },
   { id: 'questions' as const, label: '题目', description: '生成、审核与管理', icon: ClipboardCheck },
+  { id: 'sources' as const, label: '外部知识源', description: '按课程导入知识点', icon: Globe },
 ]
 function changeSection(target: Section) {
   section.value = target
@@ -164,6 +166,11 @@ watch(() => props.courseId, () => {
           @updated="relationUpdated" @select="openRelationPoint" />
       </section>
 
+      <section v-else-if="section === 'sources'" class="content-hub-questions">
+        <ExternalKnowledgeSources :course-id="courseId" :course-name="courseName"
+          @updated="emit('updated')" />
+      </section>
+
       <section v-else class="content-hub-questions">
         <div class="content-hub-subnav" role="tablist" aria-label="题目工作区">
           <button type="button" role="tab" :aria-selected="questionMode === 'questions'"
@@ -192,7 +199,7 @@ watch(() => props.courseId, () => {
 .content-hub{display:grid;gap:21px;min-width:0}
 .content-hub-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}
 .content-hub-heading h1{margin:3px 0 7px}
-.content-hub-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px}
+.content-hub-nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:11px}
 .content-hub-nav button{display:flex;align-items:center;gap:11px;min-width:0;padding:16px 13px;text-align:left;background:#fff;border:1px solid #dde8eb;border-radius:13px;cursor:pointer;color:#6a8490;transition:background .2s,border-color .2s,box-shadow .2s}
 .content-hub-nav button:hover{background:#f7fbfa;border-color:#aad8ce}
 .content-hub-nav button.active{background:#ecf8f4;border-color:#72cbb9;box-shadow:inset 0 0 0 1px rgba(33,168,149,.12);color:#128777}
@@ -211,7 +218,7 @@ watch(() => props.courseId, () => {
 .content-hub-subnav button{display:inline-flex;align-items:center;gap:7px;padding:10px 13px;background:transparent;border:1px solid transparent;border-radius:8px;color:#718f97;font-size:13px;font-weight:650;cursor:pointer}
 .content-hub-subnav button.active{border-color:#bee5da;background:#e8f7f1;color:#138878}
 .content-hub-subnav button:hover:not(.active){background:#f3f7f8;color:#315d65}
-@media(max-width:1150px){.content-hub-nav{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1150px){.content-hub-nav{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:590px){.content-hub-nav{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
 .content-hub-nav button{padding:12px 9px;gap:7px}
 .content-hub-nav-icon{width:31px;height:31px;flex-basis:31px}

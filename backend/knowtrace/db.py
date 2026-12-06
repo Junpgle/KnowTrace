@@ -83,6 +83,17 @@ def initialize(path: Path) -> None:
         for column, sql_type in extra.items():
             if column not in present:
                 connection.execute(f"ALTER TABLE batch_extractions ADD COLUMN {column} {sql_type}")
+        # v1.7 adds external-source provenance without rebuilding existing records.
+        document_columns = {row["name"] for row in connection.execute(
+            "PRAGMA table_info(documents)")}
+        for column in ("source_provider", "source_url", "source_revision", "source_license"):
+            if column not in document_columns:
+                connection.execute(f"ALTER TABLE documents ADD COLUMN {column} TEXT")
+        chunk_columns = {row["name"] for row in connection.execute(
+            "PRAGMA table_info(document_chunks)")}
+        for column in ("source_section_id", "source_section_title"):
+            if column not in chunk_columns:
+                connection.execute(f"ALTER TABLE document_chunks ADD COLUMN {column} TEXT")
         # v1.5 adds chapter/similarity grouped relation jobs. Preserve existing
         # per-point snapshots and their completed progress without reset.
         relation_columns = {row["name"] for row in connection.execute(

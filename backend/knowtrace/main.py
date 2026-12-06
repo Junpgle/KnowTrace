@@ -29,6 +29,7 @@ from .question_quality_api import register_question_quality_routes
 from .manual_transfer import register_manual_routes
 from .graph_api import register_graph_routes
 from .source_chapter_api import register_source_chapter_routes
+from .hfut_cs_online_api import register_hfut_cs_online_routes
 from .relations_api import register_relation_routes
 from .settings_api import providers as configured_providers, public_status, register_settings_routes
 from .batch_api import register_batch_routes
@@ -244,7 +245,8 @@ def create_app(*, db_path: str | Path | None = None,
         if point is None:
             raise HTTPException(404, "Knowledge point not found")
         sources = _rows(db.execute("""SELECT c.id AS chunk_id,c.document_id,d.original_filename,
-                         c.page_start,c.page_end,c.content_kind,s.evidence_note
+                         c.page_start,c.page_end,c.content_kind,s.evidence_note,c.source_section_title,
+                         d.source_provider,d.source_url,d.source_license
                          FROM knowledge_point_sources s
                          JOIN document_chunks c ON c.id=s.chunk_id
                          JOIN documents d ON d.id=c.document_id
@@ -355,7 +357,7 @@ def create_app(*, db_path: str | Path | None = None,
     def list_documents(course_id: str):
         with transaction(database) as db:
             ensure_course(db, course_id)
-            return _rows(db.execute("SELECT id,original_filename,total_pages,status,created_at FROM documents WHERE course_id=? ORDER BY created_at DESC", (course_id,)))
+            return _rows(db.execute("SELECT id,original_filename,total_pages,status,created_at FROM documents WHERE course_id=? AND source_provider IS NULL ORDER BY created_at DESC", (course_id,)))
 
     @app.get("/api/documents/{document_id}/chunks")
     def list_chunks(document_id: str, limit: int = 50, offset: int = 0):
@@ -790,6 +792,7 @@ def create_app(*, db_path: str | Path | None = None,
     register_manual_routes(app, database)
     register_graph_routes(app, database)
     register_source_chapter_routes(app, database)
+    register_hfut_cs_online_routes(app, database)
     recover_relations = register_relation_routes(app, database, resolve_provider)
     recover_ai_reviews = register_ai_knowledge_review_routes(app, database, resolve_provider)
     register_direct_bulk_review(app, database)

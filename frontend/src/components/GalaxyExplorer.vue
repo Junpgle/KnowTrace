@@ -544,8 +544,9 @@ onBeforeUnmount(() => {
           <p v-if="error" class="gx-note" role="alert">{{ error }}</p>
           <p v-else-if="!loadingDetail && !detail?.sources?.length" class="gx-note">没有可展示的引用。</p>
           <div v-for="source in detail?.sources?.slice(0,20) ?? []" :key="source.chunk_id" class="gx-source">
-            <span>{{ source.original_filename }} · 第 {{ source.page_start }} 页</span>
-            <a v-if="source.original_filename.toLowerCase().endsWith('.pdf')"
+            <span>{{ source.original_filename }} · {{ source.source_provider ? (source.source_section_title || '上游章节') : '第 ' + source.page_start + ' 页' }}</span>
+            <a v-if="source.source_url" :href="source.source_url" target="_blank" rel="noopener noreferrer">查看上游来源 <ArrowRight :size="13" /></a>
+            <a v-else-if="source.original_filename.toLowerCase().endsWith('.pdf')"
               :href="sourcePreviewUrl(source)" target="_blank" rel="noopener noreferrer">查看原页 <ArrowRight :size="13" /></a>
           </div>
         </template>

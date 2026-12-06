@@ -43,6 +43,10 @@ CREATE TABLE IF NOT EXISTS documents (
     total_pages INTEGER CHECK (total_pages IS NULL OR total_pages >= 0),
     supersedes_document_id TEXT REFERENCES documents(id) ON DELETE RESTRICT,
     status TEXT NOT NULL DEFAULT 'uploaded' CHECK (status IN ('uploaded','processing','ready','failed','archived')),
+    source_provider TEXT,
+    source_url TEXT,
+    source_revision TEXT,
+    source_license TEXT,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     CHECK (id <> supersedes_document_id)
 );
@@ -57,6 +61,8 @@ CREATE TABLE IF NOT EXISTS document_chunks (
     content_kind TEXT NOT NULL DEFAULT 'text' CHECK (content_kind IN ('text','table','figure_description','mixed')),
     content_text TEXT NOT NULL,
     content_sha256 TEXT,
+    source_section_id TEXT,
+    source_section_title TEXT,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     UNIQUE(document_id, chunk_index)
 );
@@ -418,3 +424,44 @@ CREATE TABLE IF NOT EXISTS short_answer_evaluations (
     provider TEXT,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+
+
+-- External structured knowledge sources (e.g. HFUT-CS-Online).
+CREATE TABLE IF NOT EXISTS external_source_imports (
+    id TEXT PRIMARY KEY,
+    course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE RESTRICT,
+    provider TEXT NOT NULL,
+    source_course_id TEXT NOT NULL,
+    source_course_name TEXT NOT NULL,
+    source_semester TEXT,
+    source_repository TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    source_license TEXT NOT NULL,
+    source_revision TEXT NOT NULL,
+    last_synced_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    UNIQUE(course_id, provider, source_course_id)
+);
+CREATE INDEX IF NOT EXISTS idx_external_source_imports_course
+    ON external_source_imports(course_id, provider);
+
+CREATE TABLE IF NOT EXISTS external_source_items (
+    id TEXT PRIMARY KEY,
+    import_id TEXT NOT NULL REFERENCES external_source_imports(id) ON DELETE RESTRICT,
+    source_item_id TEXT NOT NULL,
+    source_chapter_id TEXT NOT NULL,
+    source_chapter_title TEXT NOT NULL,
+    source_title TEXT NOT NULL,
+    knowledge_point_id TEXT NOT NULL REFERENCES knowledge_points(id) ON DELETE RESTRICT,
+    chunk_id TEXT REFERENCES document_chunks(id) ON DELETE RESTRICT,
+    source_url TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active','missing_upstream')),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    UNIQUE(import_id, source_item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_external_source_items_point
+    ON external_source_items(knowledge_point_id);

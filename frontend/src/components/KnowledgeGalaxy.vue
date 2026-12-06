@@ -386,10 +386,11 @@ watch(() => props.courseId, () => {
               <p v-if="detailLoading" class="kg-muted">正在读取证据…</p>
               <p v-else-if="!detail?.sources?.length" class="kg-muted">暂无可展示的课件片段。</p>
               <div v-for="source in detail?.sources ?? []" :key="source.chunk_id" class="kg-source">
-                <strong>{{ source.original_filename }} · 第 {{ source.page_start }} 页</strong>
+                <strong>{{ source.original_filename }} · {{ source.source_provider ? (source.source_section_title || '上游章节') : '第 ' + source.page_start + ' 页' }}</strong>
                 <small v-if="source.content_kind==='figure_description'">AI 图示描述 · 原图需复核</small>
                 <p>{{ source.evidence_note || '暂无来源注释' }}</p>
-                <a v-if="source.original_filename.toLowerCase().endsWith('.pdf')"
+                <a v-if="source.source_url" :href="source.source_url" target="_blank" rel="noopener noreferrer">查看上游来源 <ArrowRight :size="14" /></a>
+                <a v-else-if="source.original_filename.toLowerCase().endsWith('.pdf')"
                   :href="sourcePreviewUrl(source)" target="_blank" rel="noopener noreferrer">查看 PDF 原页 <ArrowRight :size="14" /></a>
               </div>
             </template>
