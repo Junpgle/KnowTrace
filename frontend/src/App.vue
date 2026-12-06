@@ -23,7 +23,7 @@ const showCourseForm = ref(false)
 const newCourseName = ref('')
 const newCourseDescription = ref('')
 const creatingCourse = ref(false)
-const contentSection = ref<'materials' | 'knowledge' | 'relations' | 'questions'>('materials')
+const contentSection = ref<'materials' | 'knowledge' | 'relations' | 'questions' | 'sources'>('materials')
 const loading = ref(true)
 const refreshing = ref(false)
 const starting = ref(false)
@@ -181,7 +181,7 @@ function navigate(destination: View) {
   banner.value = ''
   if (destination === 'practice' && quiz.value?.status === 'active') firstUnanswered()
 }
-function openContentSection(target: 'materials' | 'knowledge' | 'relations' | 'questions') {
+function openContentSection(target: 'materials' | 'knowledge' | 'relations' | 'questions' | 'sources') {
   contentSection.value = target
   navigate('content')
 }
