@@ -29,6 +29,7 @@ from .question_quality_api import register_question_quality_routes
 from .manual_transfer import register_manual_routes
 from .graph_api import register_graph_routes
 from .source_chapter_api import register_source_chapter_routes
+from .hfut_cs_online_api import register_hfut_cs_online_routes
 from .relations_api import register_relation_routes
 from .settings_api import providers as configured_providers, public_status, register_settings_routes
 from .batch_api import register_batch_routes
@@ -790,6 +791,7 @@ def create_app(*, db_path: str | Path | None = None,
     register_manual_routes(app, database)
     register_graph_routes(app, database)
     register_source_chapter_routes(app, database)
+    register_hfut_cs_online_routes(app, database)
     recover_relations = register_relation_routes(app, database, resolve_provider)
     recover_ai_reviews = register_ai_knowledge_review_routes(app, database, resolve_provider)
     register_direct_bulk_review(app, database)
