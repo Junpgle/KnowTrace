@@ -245,7 +245,8 @@ def create_app(*, db_path: str | Path | None = None,
         if point is None:
             raise HTTPException(404, "Knowledge point not found")
         sources = _rows(db.execute("""SELECT c.id AS chunk_id,c.document_id,d.original_filename,
-                         c.page_start,c.page_end,c.content_kind,s.evidence_note
+                         c.page_start,c.page_end,c.content_kind,s.evidence_note,c.source_section_title,
+                         d.source_provider,d.source_url,d.source_license
                          FROM knowledge_point_sources s
                          JOIN document_chunks c ON c.id=s.chunk_id
                          JOIN documents d ON d.id=c.document_id
@@ -356,7 +357,7 @@ def create_app(*, db_path: str | Path | None = None,
     def list_documents(course_id: str):
         with transaction(database) as db:
             ensure_course(db, course_id)
-            return _rows(db.execute("SELECT id,original_filename,total_pages,status,created_at FROM documents WHERE course_id=? ORDER BY created_at DESC", (course_id,)))
+            return _rows(db.execute("SELECT id,original_filename,total_pages,status,created_at FROM documents WHERE course_id=? AND source_provider IS NULL ORDER BY created_at DESC", (course_id,)))
 
     @app.get("/api/documents/{document_id}/chunks")
     def list_chunks(document_id: str, limit: int = 50, offset: int = 0):
