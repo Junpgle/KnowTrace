@@ -360,6 +360,22 @@ async function saveQuestion() {
   } catch (error) { feedback(error) }
   finally { busy.value = false }
 }
+async function setSkill(event: Event) {
+  const q = questionDetail.value
+  const input = event.target as HTMLSelectElement
+  if (!q || busy.value) return
+  busy.value = true
+  resetFeedback()
+  try {
+    const result = await api.labelSkill(q.id, (input.value || null) as typeof q.skill)
+    q.skill = result.skill
+    success.value = '已更新本题版本的考查维度。'
+    emit('updated')
+  } catch (error) {
+    input.value = q.skill || ''
+    feedback(error)
+  } finally { busy.value = false }
+}
 async function reviewQuestion(decision: 'approved' | 'rejected') {
   const q = questionDetail.value
   if (!q || busy.value) return
@@ -642,6 +658,17 @@ function previewAvailable(source: SourceEvidence): boolean {
           <template v-else>
             <div class="qb-inline-meta"><span>{{ ({single_choice:'单选题',multiple_choice:'多选题',true_false:'判断题',short_answer:'简答题'} as Record<string,string>)[questionDetail.question_type] }}</span><span>难度 {{ questionDetail.difficulty }}/3</span></div>
             <h2>{{ questionDetail.stem }}</h2>
+            <div v-if="questionDetail.question_type !== 'short_answer'" class="qb-form">
+              <label>考查维度（按解题过程标注，自动保存）
+                <select :value="questionDetail.skill || ''" :disabled="busy" @change="setSkill">
+                  <option value="">未标注</option>
+                  <option value="recall">概念识记 · 回忆事实与定义</option>
+                  <option value="application">知识应用 · 使用规则解决问题</option>
+                  <option value="reasoning">分析推理 · 综合条件推导结论</option>
+                </select>
+              </label>
+              <p class="qb-hint">仅影响这一版本的历史作答分组，不修改题目、判分或 BKT。修订后需重新标注。</p>
+            </div>
             <div v-if="questionDetail.review_status === 'pending' && !answerRevealed" class="qb-warning">
               <strong>候选题答案已遮盖，避免影响自测</strong>
               <p>题目选项可以正常阅读。若你是准备人工核对，可主动揭晓；若要自测请用上方「不看答案直接盲测」。</p>

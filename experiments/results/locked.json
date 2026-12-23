@@ -1,0 +1,43 @@
+{
+  "policy": "brier_switch_v4",
+  "frozen": "2026-12-21T12:56:12.619611+00:00",
+  "forest_weight": 0.75,
+  "early_raw": 0.3,
+  "later_raw": 0.15,
+  "new_skill": 0.5,
+  "practiced": 0.65,
+  "early_room": 0.0005,
+  "gain": 0.3,
+  "purpose": "Require v4 to beat fixed v2 on actual switches in both micro and learner-course mean Brier. Count distinct people by mean of their active course Brier deltas vs v2 with 1e-12 tolerance, at least v3 and guard numbers. Track nontrivial gains, sibling metrics, lost winners, prefixes. Never tune on reserve.",
+  "new": [
+    "ednet_r1",
+    "ednet_r2",
+    "ednet_r3",
+    "junyi_r5",
+    "junyi_r6",
+    "junyi_r7",
+    "junyi_r8",
+    "junyi_r9"
+  ],
+  "hashes": {
+    "backend/knowtrace/switch.py": "27863fa283294e62abe5adf046b601d3353c36f176210ee7ae176662443716d2",
+    "backend/knowtrace/switch_weights.py": "320256de38f47ec664a793b598bcdebbd5f44b353f2791eac03012c6a6e38737",
+    "backend/knowtrace/guard.py": "52b829ff175aa1e2656c7215b5fa41a5a1b01bbfb6e4500d9092b37353bc0f93",
+    "backend/knowtrace/selector.py": "c1967089309562d6263ed9f73c62efd9d1b7422bc8218aa90fd42f978bd2961b",
+    "backend/knowtrace/predictor.py": "075e7603edff0359da4ec5d7a26c74dfc6b0eeba7651fcb59c30d42a7d46f075",
+    "backend/knowtrace/bkt.py": "678df4b49ecd584e0e79bcdc38b465c859eb533859be000588c8b2c9ea98a1da",
+    "backend/knowtrace/refine.py": "351a8634dd1d33a5a03da9fb2923e3641e9628e25efc110e30b030003a52dce1",
+    "backend/knowtrace/practice.py": "7a041175923a4561cc232b20b3a9befce5affda80140cb7535ae8349c74da928",
+    "backend/knowtrace/switch_tree.py": "83d4a6946b83c3482f7063816a8d868df3cb56d8b215f183bb8c182da8257c61",
+    "backend/knowtrace/switch_tree.json": "be4e77bfa54d74cd48e042a77b987ae091022650f9ee65c7e62b11aaf0d938fc",
+    "experiments/equal_replay.py": "08e41a3126d7aa6dab8706eaf3f60ad54b805ea4561c849a10371d62c7c9a2e3",
+    "experiments/equal_data.py": "9da51e279458a422afdb4dfd49e391dc0e61ff7cbb78224ac0b65d4d87cf664d",
+    "experiments/equal_fit.py": "bb04c0fe911198d5731e4a8bd46cc27a530e22f0d40b91cf8d15bbed927000d7",
+    "experiments/equal_score.py": "e6c77c947b2fcc7eb43480ec4d682c5089d8d0eb06d5fed5599002b9b40dfdaa",
+    "experiments/risk_data.py": "49bd6f6e19eb8e0e369044c20e705ab6550b4e812e9c847dd5e494d572fe14ac",
+    "experiments/practice_replay.py": "477e36bda9c77573e6fac021f8bcef446a91af83836172ceac7790df8fde6426",
+    "experiments/reserve_data.py": "363060da9c904abeae580db2db3c9a758e0bf5e7f0c57aaca392ad01bb23119d",
+    "experiments/refine_fit.py": "726b2d04c20a66be89062baee80292155285a0f787661b739185a7a8a947b87a",
+    "experiments/refine_eval.py": "f683a256d23133618503005976ae91a01c8497481e8ae42dcb92731380dc4e72"
+  }
+}

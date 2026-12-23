@@ -16,6 +16,7 @@ import socket
 import subprocess
 import sys
 import time
+import tempfile
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 import webbrowser
@@ -186,6 +187,31 @@ def stop_process(process: subprocess.Popen[bytes] | None) -> None:
             pass
 
 
+def run_demo(python: Path, npm: str, args: argparse.Namespace) -> int:
+    """Serve demo assets on their own origin, isolated from real localStorage."""
+    if command([str(python), "-c", "from fastapi.testclient import TestClient"], quiet=True).returncode:
+        if args.no_install or command([str(python), "-m", "pip", "install", "httpx>=0.27,<1"]).returncode:
+            raise LaunchError("演示需要 httpx，请安装 backend/requirements-dev.txt 中的依赖。")
+    with tempfile.TemporaryDirectory(prefix="knowtrace-web-") as folder:
+        web = Path(folder) / "dist"
+        if command([npm, "run", "build", "--", "--outDir", str(web)], cwd=FRONTEND).returncode:
+            raise LaunchError("演示页面构建失败。")
+        process = spawn([str(python), "demo_extended.py" if args.extended_demo else "demo_course.py", "--web", str(web)], BACKEND, "模拟课程")
+        url = f"http://127.0.0.1:{8018 if args.extended_demo else 8017}/"
+        try:
+            deadline = time.monotonic() + STARTUP_TIMEOUT
+            while not ready(url + "health"):
+                if process.poll() is not None or time.monotonic() > deadline:
+                    raise LaunchError("模拟课程启动失败。")
+                time.sleep(.25)
+            say(f"模拟课程已就绪 {url}  练习仅保留到本次退出。")
+            if not args.no_browser:
+                webbrowser.open(url, new=2)
+            return process.wait()
+        finally:
+            stop_process(process)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="一键启动 KnowTrace 前后端并自动打开网页。"
@@ -199,7 +225,10 @@ def main() -> int:
     parser.add_argument(
         "--no-install", action="store_true", help="仅使用已安装的依赖"
     )
+    parser.add_argument("--demo", action="store_true", help="在独立端口启动临时模拟课程")
+    parser.add_argument("--extended-demo", action="store_true", help="启动三档案、四周练习的课程演示")
     args = parser.parse_args()
+    args.demo = args.demo or args.extended_demo
     if args.install and args.no_install:
         parser.error("--install 和 --no-install 不能同时使用")
 
@@ -212,8 +241,11 @@ def main() -> int:
             raise LaunchError("找不到 backend/ 或 frontend/，请在完整项目仓库中运行。")
 
         # Check both ports before touching dependencies or other processes.
-        require_port(8000)
-        require_port(5173)
+        if args.demo:
+            require_port(8018 if args.extended_demo else 8017)
+        else:
+            require_port(8000)
+            require_port(5173)
 
         if args.no_install:
             python = local_python()
@@ -231,6 +263,9 @@ def main() -> int:
         else:
             python = setup_backend(args.install)
             npm = setup_frontend(args.install)
+
+        if args.demo:
+            return run_demo(python, npm, args)
 
         backend_process = spawn(
             [str(python), "-m", "uvicorn", "knowtrace.main:app", "--reload",

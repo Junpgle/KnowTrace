@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { experimentalPercent, relationToSelection } from '../learningLabels'
 /**
  * Dedicated full-viewport knowledge galaxy explorer.
  * Read-only: semantic and membership edges always come from the graph API.
@@ -210,10 +211,6 @@ const selectedRelations = computed(() => props.graph.edges.filter(e =>
     const other = e.source === selectedId.value ? e.target : e.source
     return { edge: e, id: other, name: byId.value.get(other)?.name ?? '未知知识点' }
   }))
-const relationLabels: Record<string, string> = {
-  prerequisite_required: '必要前置', prerequisite_recommended: '建议前置',
-  related: '相关', uses: '使用', compares: '对比',
-}
 let detailRequest = 0
 watch(selectedId, async id => {
   const token = ++detailRequest
@@ -528,7 +525,7 @@ onBeforeUnmount(() => {
         <p class="gx-summary">{{ selected.summary || '暂无知识点摘要。' }}</p>
         <template v-if="selected.kind==='knowledge'">
           <div class="gx-metrics">
-            <span>掌握状态</span><strong>{{ selected.mastery===null?'尚未测评':Math.round(selected.mastery*100)+'%' }}</strong>
+            <span>BKT 估计</span><strong>{{ selected.mastery===null?(selected.observations?'证据不足':'尚未测评'):experimentalPercent(selected.mastery) }}</strong>
             <span>来源片段</span><strong>{{ selected.source_count }} 条</strong>
             <span>已审核关系</span><strong>{{ selectedRelations.length }} 条</strong>
           </div>
@@ -536,7 +533,7 @@ onBeforeUnmount(() => {
           <p v-if="!selectedRelations.length" class="gx-note">暂无已审核的直接关联。</p>
           <button v-for="item in selectedRelations.slice(0,35)" :key="item.edge.id"
             type="button" class="gx-related" @click="focusRelated(item.id)">
-            <small>{{ relationLabels[item.edge.type] || item.edge.type }}</small>
+            <small>{{ relationToSelection(item.edge,selectedId) }}</small>
             <span>{{ item.name }}</span><ArrowRight :size="14" />
           </button>
           <h3><FileText :size="15" /> PDF / 课件来源</h3>

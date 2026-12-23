@@ -15,12 +15,15 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query
 
 from .db import transaction
+from .profiles import ProfileId
+from .mastery_evidence import repeated_points
 
 
 def register_graph_routes(app: FastAPI, database: Path) -> None:
     @app.get("/api/courses/{course_id}/knowledge-graph")
     def course_knowledge_graph(
         course_id: str,
+        user_id: ProfileId,
         limit: int = Query(default=1600, ge=1, le=2500),
         include_pending: bool = True,
     ):
@@ -64,11 +67,12 @@ def register_graph_routes(app: FastAPI, database: Path) -> None:
                    FROM knowledge_points kp
                    LEFT JOIN mastery_states ms
                      ON ms.knowledge_point_id=kp.id
-                     AND ms.user_id='local' AND ms.model_key='bkt_v1'
+                     AND ms.user_id=? AND ms.model_key='bkt_v1'
                    WHERE kp.course_id=? AND kp.archived_at IS NULL """ + filters +
                 """ ORDER BY kp.canonical_name,kp.id LIMIT ?""",
-                (course_id, limit),
+                (user_id, course_id, limit),
             ).fetchall()
+            repeated = repeated_points(db,user_id,course_id)
             actual = {row["id"] for row in rows}
 
             # Read relation table only for the current course and approved edges.
@@ -133,6 +137,8 @@ def register_graph_routes(app: FastAPI, database: Path) -> None:
             point["kind"] = "knowledge"
             point["name"] = point.pop("canonical_name")
             point["mastery"] = (point.pop("p_mastery") if point["observations"] else None)
+            point["display_mastery"] = (point["mastery"] if point["id"] in repeated
+                                        and point["review_status"] == "approved" else None)
             point["observations"] = point["observations"] or 0
             point["virtual"] = False
             nodes.append(point)

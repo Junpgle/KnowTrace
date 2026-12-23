@@ -257,7 +257,7 @@ function percent(value:number|null) {return value===null?'未测评':Math.round(
       <div v-else class="rs-path">
         <button v-for="step in path.items" :key="step.id" type="button" @click="emit('select',step.id)">
           <strong>{{ step.rank.toString().padStart(2,'0') }}</strong>
-          <span><b>{{ step.name }}</b><small>学习观测 {{ step.observations }} 次 · BKT {{ percent(step.mastery) }}</small></span>
+          <span><b>{{ step.name }}</b><small>学习观测 {{ step.observations }} 次 · BKT {{ step.display_mastery == null ? (step.observations ? '证据不足' : '尚未测评') : percent(step.display_mastery) }}</small></span>
           <ArrowRight :size="16" />
         </button>
         <p class="rs-hint">本次显示 {{ path.items.length }} / {{ path.total }} 个知识点。必要前置关系 {{ path.required_edges }} 条；课程数据更新后点击“刷新”。</p>

@@ -17,6 +17,8 @@ from pydantic import BaseModel, Field
 
 from .ai import AIConfigError, AIServiceError, OllamaProvider, compact
 from .db import transaction
+from .profiles import ProfileId
+from .mastery_evidence import repeated_points
 from .manual_transfer import parse_reply
 from .mimo import MimoProvider
 
@@ -454,18 +456,19 @@ def register_relation_routes(app: FastAPI, db_path: Path, resolve_provider):
         return {"id":relation_id,"review_status":request.decision}
 
     @app.get("/api/courses/{course_id}/study-path")
-    def study_path(course_id:str,limit:int=Query(default=12,ge=1,le=80)):
+    def study_path(course_id:str,user_id:ProfileId,limit:int=Query(default=12,ge=1,le=80)):
         with transaction(db_path) as db:
             if not db.execute("SELECT 1 FROM courses WHERE id=? AND status='active'",
                               (course_id,)).fetchone():
                 raise HTTPException(404,"Course not found")
+            repeated = repeated_points(db,user_id,course_id)
             points=db.execute("""SELECT k.id,k.canonical_name,m.p_mastery,m.observations
                 FROM knowledge_points k LEFT JOIN mastery_states m
-                  ON m.knowledge_point_id=k.id AND m.user_id='local'
+                  ON m.knowledge_point_id=k.id AND m.user_id=?
                   AND m.model_key='bkt_v1'
                 WHERE k.course_id=? AND k.archived_at IS NULL
                   AND k.review_status='approved' ORDER BY k.id""",
-                (course_id,)).fetchall()
+                (user_id,course_id)).fetchall()
             prereqs=db.execute("""SELECT r.source_kp_id,r.target_kp_id
                 FROM knowledge_relations r
                 JOIN knowledge_points a ON a.id=r.source_kp_id
@@ -504,6 +507,7 @@ def register_relation_routes(app: FastAPI, db_path: Path, resolve_provider):
             raise HTTPException(409,"Existing approved prerequisite cycle requires manual repair")
         path=[{"id":id_,"name":lookup[id_]["canonical_name"],
                "mastery":lookup[id_]["p_mastery"] if lookup[id_]["observations"] else None,
+               "display_mastery":lookup[id_]["p_mastery"] if id_ in repeated else None,
                "observations":lookup[id_]["observations"] or 0,
                "rank":i+1} for i,id_ in enumerate(ordered[:limit])]
         return {"course_id":course_id,"items":path,"total":len(ordered),

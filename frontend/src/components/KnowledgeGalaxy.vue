@@ -5,15 +5,17 @@ import {
   LoaderCircle, Maximize2, Network, Orbit, RefreshCw, RotateCcw, Search,
   ShieldCheck, Sparkles, X,
 } from '@lucide/vue'
+import { experimentalPercent, relationToSelection } from '../learningLabels'
 import Graph3DCanvas from './Graph3DCanvas.vue'
 import GalaxyExplorer from './GalaxyExplorer.vue'
 import {
   api, sourcePreviewUrl,
-  type GraphEdge, type GraphNode, type KnowledgeGraph, type KnowledgePointDetail,
+  type GraphNode, type KnowledgeGraph, type KnowledgePointDetail,
 } from '../api'
 
-const props = defineProps<{ courseId: string; courseName: string; embedded?: boolean }>()
-const emit = defineEmits<{ openBank: []; openManage: []; openPractice: [] }>()
+const props = defineProps<{ courseId: string; courseName: string; embedded?: boolean;
+  available?: Record<string, number>; active?: boolean; busy?: boolean }>()
+const emit = defineEmits<{ openBank: []; openManage: []; openPractice: []; focus: [id: string, count: number] }>()
 const graph = ref<KnowledgeGraph | null>(null)
 const detail = ref<KnowledgePointDetail | null>(null)
 const loading = ref(true)
@@ -38,8 +40,14 @@ let detailToken = 0
 const chapters = computed(() => graph.value?.nodes.filter(n => n.kind === 'chapter') ?? [])
 const allKnowledge = computed(() => graph.value?.nodes.filter(n => n.kind === 'knowledge') ?? [])
 const selectedNode = computed(() => graph.value?.nodes.find(n => n.id === selectedId.value) ?? null)
+const practiceCount = computed(() => {
+  const point = selectedNode.value
+  if (point?.kind !== 'knowledge' || point.review_status !== 'approved') return 0
+  const n = props.available?.[point.id]
+  return typeof n === 'number' ? Math.min(5, n) : 0
+})
 const relationship = computed(() => graph.value?.edges.filter(
-  e => !e.structural && (e.source === selectedId.value || e.target === selectedId.value),
+  e => !e.structural && e.verified && (e.source === selectedId.value || e.target === selectedId.value),
 ) ?? [])
 const scored = computed(() => allKnowledge.value.filter(n => n.mastery !== null))
 const meanMastery = computed<number | null>(() => scored.value.length
@@ -79,6 +87,8 @@ const matching = computed(() => {
 // relationship constellation. No graph facts are created by this view.
 const RENDER_LIMIT = 140
 const RELATION_LIMIT = 24
+// Small courses fit in one view. Large courses stay at chapter level until filtered.
+const smallCourse = computed(() => allKnowledge.value.length > 0 && allKnowledge.value.length <= 16)
 const focusedConcept = computed(() => selectedNode.value?.kind === 'knowledge' ? selectedNode.value : null)
 const focusedChapter = computed(() => selectedNode.value?.kind === 'chapter'
   ? selectedNode.value.id : selectedChapter.value === 'all' ? null : selectedChapter.value)
@@ -97,7 +107,7 @@ const displayKnowledge = computed(() => {
   if (focusedConcept.value) return [focusedConcept.value, ...approvedNeighbors.value.slice(0, RELATION_LIMIT)]
   if (focusedChapter.value) return matching.value.filter(n => inChapter(n, focusedChapter.value!))
     .slice(0, RENDER_LIMIT)
-  if (query.value.trim() || filter.value !== 'all' || !includePending.value)
+  if (smallCourse.value || query.value.trim() || filter.value !== 'all' || !includePending.value)
     return matching.value.slice(0, RENDER_LIMIT)
   return [] as GraphNode[]
 })
@@ -157,19 +167,8 @@ function statusClass(node: GraphNode) {
 function statusLabel(node: GraphNode) {
   if (node.kind !== 'knowledge') return '课程结构'
   if (node.review_status !== 'approved') return '未审核'
-  if (node.mastery === null) return '尚未测评'
-  return node.mastery >= 0.8 ? '已掌握' : node.mastery >= 0.5 ? '学习中' : '待巩固'
-}
-function percent(value: number | null) {
-  return value === null ? '尚未测评' : Math.round(value * 100) + '%'
-}
-function relationName(type: GraphEdge['type']) {
-  const names: Record<GraphEdge['type'], string> = {
-    contains: '属于', prerequisite_required: '必要前置',
-    prerequisite_recommended: '建议前置', related: '相关',
-    uses: '使用', compares: '对比',
-  }
-  return names[type]
+  if (node.mastery === null) return node.observations ? '证据不足' : '尚未测评'
+  return node.mastery >= 0.8 ? '估计较高' : node.mastery >= 0.5 ? '学习中' : '待巩固'
 }
 function chooseChapter(value: string) {
   if (value === 'all') {
@@ -186,7 +185,9 @@ async function refresh() {
   try {
     const response = await api.knowledgeGraph(props.courseId, { limit: 2000, include_pending: true })
     if (token !== requestToken) return
+    const initial = graph.value?.course_id !== response.course_id || !graph.value
     graph.value = response
+    if (initial) showRelations.value = smallCourse.value
     if (selectedId.value && !response.nodes.some(n => n.id === selectedId.value))
       selectedId.value = null
   } catch (e) {
@@ -304,8 +305,8 @@ watch(() => props.courseId, () => {
           <div class="kg-filters">
             <button type="button" :class="{active:filter==='all'}" @click="filter='all'">全部</button>
             <button type="button" :class="{active:filter==='weak'}" @click="filter='weak'">待巩固</button>
-            <button type="button" :class="{active:filter==='unlearned'}" @click="filter='unlearned'">未测评</button>
-            <button type="button" :class="{active:filter==='mastered'}" @click="filter='mastered'">已掌握</button>
+            <button type="button" :class="{active:filter==='unlearned'}" @click="filter='unlearned'">待补证据</button>
+            <button type="button" :class="{active:filter==='mastered'}" @click="filter='mastered'">估计较高</button>
           </div>
           <label class="kg-check"><input v-model="includePending" type="checkbox" />显示未审核知识点</label>
           <label class="kg-check"><input v-model="showRelations" type="checkbox" />总览显示全部关系线</label>
@@ -320,14 +321,14 @@ watch(() => props.courseId, () => {
             <button v-for="node in matching.slice(0,100)" :key="node.id" type="button"
               :class="{active:selectedId===node.id}" @click="select(node.id)">
               <i class="kg-dot" :class="statusClass(node)"></i>
-              <span :title="node.name">{{ node.name }}</span><small>{{ node.mastery===null?'—':Math.round(node.mastery*100)+'%' }}</small>
+              <span :title="node.name">{{ node.name }}</span><small>{{ experimentalPercent(node.mastery) }}</small>
             </button>
             <div v-if="matching.length>100" class="kg-muted">仅列出前 100 个结果，请通过搜索定位。</div>
           </div>
         </aside>
 
         <section class="kg-stage">
-          <div class="kg-stage-head"><span><Orbit :size="16" /> {{ focusedConcept ? '知识关联簇' : focusedChapter ? '章节知识点' : '课程章节骨架' }}</span>
+          <div class="kg-stage-head"><span><Orbit :size="16" /> {{ focusedConcept ? '知识关联簇' : focusedChapter ? '章节知识点' : displayKnowledge.length ? '课程知识点' : '课程章节骨架' }}</span>
             <div>
               <button v-if="selectedId || selectedChapter !== 'all'" type="button" @click="resetView"><RotateCcw :size="14" /> 返回全景</button>
               <button type="button" :class="{active:display==='3d'}" @click="display='3d'"><Orbit :size="14" /> 3D</button>
@@ -357,7 +358,7 @@ watch(() => props.courseId, () => {
             <div class="kg-idle-icon"><Sparkles :size="30" /></div>
             <h2>探索知识宇宙</h2>
             <p>点击星球查看知识点详情、原始课件及经过审核的前置关系。</p>
-            <p v-if="meanMastery!==null" class="kg-tip">已测评知识点的平均 BKT 估计值：{{ percent(meanMastery) }}</p>
+            <p v-if="meanMastery!==null" class="kg-tip">跨日重复观测的 {{scored.length}} 个知识点，平均 BKT 估计值为 {{ experimentalPercent(meanMastery) }}</p>
           </div>
           <template v-else>
             <div class="kg-detail-head">
@@ -369,16 +370,22 @@ watch(() => props.courseId, () => {
             <p class="kg-description">{{ selectedNode.summary || (selectedNode.kind==='knowledge'?'该知识点暂无摘要。':'课程与章节结构来自现有数据库。') }}</p>
             <template v-if="selectedNode.kind==='knowledge'">
               <div class="kg-metrics">
-                <div><span>BKT 估计</span><strong>{{ percent(selectedNode.mastery) }}</strong></div>
+                <div><span>BKT 估计</span><strong>{{ experimentalPercent(selectedNode.mastery) }}</strong></div>
                 <div><span>作答观测</span><strong>{{ selectedNode.observations }} 次</strong></div>
                 <div><span>已审核题目</span><strong>{{ selectedNode.question_count }} 道</strong></div>
                 <div><span>证据来源</span><strong>{{ selectedNode.source_count }} 条</strong></div>
               </div>
-              <p class="kg-muted">未测评不代表掌握度为 0%。</p>
+              <p class="kg-muted">至少需要 5 次有效诊断、3 道不同的题，并跨 2 天，才展示实验估计。</p>
+              <button v-if="active" type="button" class="button button-primary" @click="emit('openPractice')">继续未完成的测评</button>
+              <button v-else-if="practiceCount" type="button" class="button button-primary" :disabled="busy"
+                @click="emit('focus',selectedNode.id,practiceCount)">
+                <BookOpen :size="16" />专项练习 {{practiceCount}} 题
+              </button>
+              <p v-else-if="available && selectedNode.review_status==='approved'" class="kg-muted">暂无可用的单知识点诊断题。可先查看来源或在题库补题。</p>
               <h3><ShieldCheck :size="17" /> 已审核的知识关系</h3>
               <p v-if="!related.length" class="kg-muted">暂无已审核的前置或相关关系。系统不会凭空间邻近推测它们。</p>
               <button v-for="item in related" :key="item.edge.id" class="kg-related" @click="select(item.id)">
-                <span><small>{{ relationName(item.edge.type) }}</small><strong>{{ item.label }}</strong>
+                <span><small>{{ relationToSelection(item.edge,selectedId) }}</small><strong>{{ item.label }}</strong>
                   <small v-if="item.edge.rationale">{{ item.edge.rationale }}</small></span>
                 <ArrowRight :size="15" />
               </button>
@@ -388,7 +395,7 @@ watch(() => props.courseId, () => {
               <div v-for="source in detail?.sources ?? []" :key="source.chunk_id" class="kg-source">
                 <strong>{{ source.original_filename }} · {{ source.source_provider ? (source.source_section_title || '上游章节') : '第 ' + source.page_start + ' 页' }}</strong>
                 <small v-if="source.content_kind==='figure_description'">AI 图示描述 · 原图需复核</small>
-                <p>{{ source.evidence_note || '暂无来源注释' }}</p>
+                <p>{{ source.evidence_note || selectedNode.summary || '暂无来源注释' }}</p>
                 <a v-if="source.source_url" :href="source.source_url" target="_blank" rel="noopener noreferrer">查看上游来源 <ArrowRight :size="14" /></a>
                 <a v-else-if="source.original_filename.toLowerCase().endsWith('.pdf')"
                   :href="sourcePreviewUrl(source)" target="_blank" rel="noopener noreferrer">查看 PDF 原页 <ArrowRight :size="14" /></a>
@@ -406,10 +413,10 @@ watch(() => props.courseId, () => {
         </aside>
       </div>
       <div class="kg-legend">
-        <span><i class="kg-dot mastered"></i>已掌握 ≥80%</span>
+        <span><i class="kg-dot mastered"></i>估计较高 ≥80%</span>
         <span><i class="kg-dot growing"></i>学习中 50–79%</span>
         <span><i class="kg-dot weak"></i>待巩固 &lt;50%</span>
-        <span><i class="kg-dot untested"></i>未测评</span>
+        <span><i class="kg-dot untested"></i>待补证据</span>
         <span><i class="kg-dot pending"></i>待审核</span>
         <span>选中知识点时：自己与直接关联点高亮，无关节点弱化；点击空白处可取消。</span>
       </div>

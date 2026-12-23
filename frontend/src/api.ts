@@ -1,3 +1,5 @@
+import type { ForecastModel, ForecastReport, SavedForecast } from './forecast'
+export type { ForecastStats } from './forecast'
 /** Typed, same-origin API client. Vite proxies /api to FastAPI during local development. */
 
 export type RelationType = 'prerequisite_required' | 'prerequisite_recommended'
@@ -90,6 +92,7 @@ export interface StudyPath {
     id: string
     name: string
     mastery: number | null
+    display_mastery?: number | null
     observations: number
     rank: number
   }[]
@@ -116,6 +119,7 @@ export interface GraphNode {
   difficulty: number | null
   review_status: 'pending' | 'approved' | 'rejected'
   mastery: number | null
+  display_mastery?: number | null
   observations: number
   source_count: number
   question_count: number
@@ -315,6 +319,8 @@ export interface QuestionSummary {
 }
 
 export interface QuizAnswerResult {
+  mastery?: {before:number; after:number}
+  forecast?: SavedForecast
   answer_id: string
   response: string | boolean | string[]
   is_correct: boolean | null
@@ -325,6 +331,7 @@ export interface QuizAnswerResult {
 }
 
 export interface QuizItem {
+  difficulty: number
   quiz_item_id: string
   position: number
   question_version_id: string
@@ -347,6 +354,7 @@ export interface ShortAnswerEvaluation {
   diagnostic?: boolean
 }
 export interface QuizSession {
+  requested: number
   id: string
   course_id: string
   mode: 'normal' | 'adaptive'
@@ -371,6 +379,7 @@ export interface MasterySnapshot {
 }
 
 export interface AnswerFeedback {
+  forecast?: SavedForecast
   answer_id: string
   quiz_item_id: string
   response: string | boolean | string[]
@@ -402,6 +411,7 @@ export interface KnowledgeReport {
 }
 
 export interface LearningReport {
+  insights?: Insights
   course_id: string
   user_id: string
   sessions: number
@@ -713,7 +723,9 @@ export interface KnowledgePointDetail extends KnowledgePoint {
   created_job_id: string | null
 }
 
+export type CognitiveSkill = 'recall' | 'application' | 'reasoning' | null
 export interface QuestionVersion {
+  skill: CognitiveSkill
   id: string
   question_id: string
   version_no: number
@@ -767,6 +779,20 @@ export class ApiError extends Error {
   }
 }
 
+export interface Profile { id: string; name: string }
+
+// One immutable identity per page lifetime. Switching reloads the tab, so a
+// late answer, tutor response or graph fetch cannot populate a different profile.
+const profileKey = 'knowtrace:active-profile'
+export const activeProfileId = sessionStorage.getItem(profileKey) || 'local'
+export function selectProfile(id: string) {
+  sessionStorage.setItem(profileKey, id)
+  window.location.reload()
+}
+export function scopedKey(key: string) {
+  return activeProfileId === 'local' ? 'knowtrace:' + key : 'knowtrace:' + activeProfileId + ':' + key
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   let response: Response
   try {
@@ -774,6 +800,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
       ...options,
       headers: {
         Accept: 'application/json',
+        'X-KnowTrace-Profile': activeProfileId,
         ...(options.body && !(options.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
         ...options.headers,
       },
@@ -804,6 +831,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  profiles: () => request<Profile[]>('/api/profiles'),
+  createProfile: (name: string) => request<Profile>('/api/profiles', { method: 'POST', body: JSON.stringify({name}) }),
   directApprovalPreview: (courseId: string) =>
     request<DirectApprovalPreview>('/api/courses/'+encodeURIComponent(courseId)+'/knowledge-points/bulk-approval-preview'),
   directBulkApprove: (courseId: string, ids: string[]) =>
@@ -938,7 +967,11 @@ export const api = {
     params.set('limit', String(options.limit ?? 300))
     params.set('include_pending', String(options.include_pending ?? true))
     return request<KnowledgeGraph>('/api/courses/' + encodeURIComponent(courseId)
-      + '/knowledge-graph?' + params.toString())
+      + '/knowledge-graph?' + params.toString()).then(graph => {
+      // Geometry, colors and filters must follow the same evidence threshold as the report.
+      graph.nodes.forEach(node => { node.mastery = node.display_mastery ?? null })
+      return graph
+    })
   },
   health: () => request<{ status: string }>('/health'),
   courses: () => request<Course[]>('/api/courses'),
@@ -964,15 +997,21 @@ export const api = {
     )
   },
   startQuiz: (courseId: string, count: number, mode: 'normal' | 'adaptive' | 'blind' = 'normal',
-    options?: { questionTypes?: QuizItem['question_type'][]; unansweredOnly?: boolean }) => request<QuizSession>(
+    options?: { reviewOnly?: boolean; focusId?: string; questionTypes?: QuizItem['question_type'][]; unansweredOnly?: boolean }) => request<QuizSession>(
     '/api/courses/' + encodeURIComponent(courseId) + '/quiz-sessions',
     { method: 'POST', body: JSON.stringify({
       count, mode: mode === 'blind' ? 'normal' : mode,
       source: mode === 'blind' ? 'pending' : 'approved',
       question_types: options?.questionTypes,
+      focus_id: options?.focusId,
+      review_only: options?.reviewOnly ?? false,
       unanswered_only: options?.unansweredOnly ?? false,
     }) },
   ),
+  tutor: (id: string, question: string, provider: 'ollama' | 'mimo' | 'guide') =>
+    request<{answer: string; source: {document_id: string; media_type: string; original_filename: string; page_start: number; excerpt: string} | null}>(
+      '/api/quiz-items/' + encodeURIComponent(id) + '/tutor',
+      { method: 'POST', body: JSON.stringify({question, provider}) }),
   quiz: (sessionId: string) => request<QuizSession>(
     '/api/quiz-sessions/' + encodeURIComponent(sessionId),
   ),
@@ -1072,6 +1111,9 @@ export const api = {
       '/questions/bulk-approve', {method:'POST',body:JSON.stringify({
         question_version_ids:ids, confirmed:true, accept_unverified_answers:true,
       })}),
+  labelSkill: (id: string, skill: CognitiveSkill) =>
+    request<{skill: CognitiveSkill}>('/api/question-versions/' + encodeURIComponent(id) + '/skill',
+      {method: 'PUT', body: JSON.stringify({skill})}),
   reviewQuestion: (id: string, decision: 'approved' | 'rejected') =>
     request<{ id: string; review_status: ReviewStatus }>(
       '/api/question-versions/' + encodeURIComponent(id) + '/review',
@@ -1082,4 +1124,35 @@ export const api = {
   questionVersions: (id: string) => request<QuestionVersion[]>(
     '/api/questions/' + encodeURIComponent(id) + '/versions',
   ),
+}
+
+export interface PracticeStep {
+  id: string
+  name: string
+  available: number
+  reason: string
+  prediction: number | null
+  prediction_model: ForecastModel | null
+  prediction_weight: number | null
+  source: {document_id: string; media_type: string; filename: string; page: number; excerpt: string} | null
+}
+
+export interface ReviewTopic { id: string; name: string; count: number; repeated: number }
+
+export interface Insights {
+  review: { available: number; topics: ReviewTopic[] }
+  path: PracticeStep[]
+  scores: ForecastReport
+  coverage: {
+    by_point: Record<string, number>
+    eligible: number; covered: number; ready: number; minimum: number
+    gaps: Pick<PracticeStep, 'id' | 'name' | 'available'>[]
+  }
+  behavior: {
+    days: number; timed: number; ms: number; median_ms: number | null
+    repeat_errors: number; recovered: number; unresolved: number
+    skills: {skill: CognitiveSkill; n: number; correct: number; unique: number}[]
+    levels: {difficulty: number; n: number; correct: number; ms: number}[]
+    trend: {date: string; n: number; correct: number}[]
+  }
 }

@@ -8,6 +8,7 @@
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "typecheck": "vue-tsc --noEmit",
+    "test:forecast": "node --experimental-strip-types --test src/forecast.test.ts",
     "test:orbit": "node --experimental-strip-types --test src/orbitMetrics.test.ts src/independentOrbitLanes.test.ts src/centeredCourseOrbits.test.ts src/orbitCaptionPlacement.test.ts src/tightAtlasViewport.test.ts src/orbitNavigationFrame.test.ts src/sizeOrderedBrowseBands.test.ts src/groupOrbitGeometry.test.ts src/leafPresentation.test.ts"
   },
   "dependencies": {

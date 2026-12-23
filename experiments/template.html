@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>知迹｜知识追踪与学习策略对比实验</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e9eff1;color:#163545;font:14px/1.65 -apple-system,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:850px;margin:auto}.page{background:#fff;margin:22px auto;padding:44px 52px;border-radius:10px}
+header,footer,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{border-bottom:1px solid #bfd4d9;padding-bottom:10px;color:#0b736b;font-size:12px;font-weight:650;letter-spacing:1px}
+footer{border-top:1px solid #ccdce0;color:#49636f;font-size:11px;margin-top:28px;padding-top:12px}
+h1,h2,h3,p{margin:0}h1{font-size:34px;letter-spacing:-1px;line-height:1.3;margin:26px 0 14px}h2{font-size:25px;margin:22px 0 10px;line-height:1.35}
+h3{font-size:16px;margin:20px 0 7px}p{margin-bottom:9px}a{color:#076b68;text-underline-offset:3px}
+.lead{color:#3d5868;font-size:15px}.big{font-size:30px;color:#00786e;font-weight:700;display:block}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin:15px 0}.grid>div{min-width:0}
+.stat{padding:13px 17px;background:#edf7f5;border-radius:8px}small,.note{font-size:12px;color:#516c78;line-height:1.6}
+.box{padding:12px 16px;background:#f1f5f8;border-left:3px solid #1b7d7c;margin:14px 0}
+table{border-collapse:collapse;font-size:12.5px;width:100%;line-height:1.4}td,th{padding:7px 6px;text-align:right;white-space:nowrap;border-bottom:1px solid #e0e9eb}
+td:first-child,th:first-child{text-align:left}thead th{color:#476472;background:#eef4f6;font-weight:550}tr.em{background:#e7f7f3;color:#00665f;font-weight:bold}
+.scroll{overflow:auto;margin:10px 0 12px}svg{width:100%;height:auto;display:block}.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px}
+.legend span:before{content:"";display:inline-block;width:9px;height:9px;margin-right:6px;background:var(--c);border-radius:50%}
+label{display:block;margin:14px 0;color:#49636f}select,button{background:white;border:1px solid #a3bcc3;color:#184957;font:inherit;padding:6px 10px;border-radius:6px;cursor:pointer}
+nav{display:flex;margin:18px 0;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}nav a{text-decoration:none}
+.formula{font-size:13px;background:#113948;color:#e9fafa;padding:13px 17px;border-radius:6px;margin:12px 0}
+@media(max-width:680px){.page{padding:24px 16px}.grid{grid-template-columns:1fr;gap:9px}h1{font-size:26px}h2{font-size:22px}nav{padding:10px}header{letter-spacing:0}th:first-child,td:first-child{position:sticky;left:0;background:#f2f7f7}}
+@page{size:A4;margin:0}
+@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{background:white;font-size:10.2pt}main{max-width:none}.page{margin:0;border-radius:0;position:relative;width:210mm;min-height:296mm;padding:14mm 15mm 19mm;break-after:page}.page:last-child{break-after:auto}
+footer{position:absolute;left:15mm;right:15mm;bottom:10mm}nav,.interactive{display:none!important}.scroll{overflow:visible}.grid{grid-template-columns:1fr 1fr}h1{font-size:24pt}h2{font-size:18pt}h3{margin-top:14px}td,th{padding:6px 5px}a{text-decoration:none}}
+@media print {
+#as td,#as th,#ct td,#ct th {padding:3px 5px;font-size:12px}
+#as .grid,#ct .grid {margin:5px 0}
+#as h3,#ct h3 {margin:8px 0 4px}
+#as .scroll,#ct .scroll {margin:6px 0}
+#as h2,#ct h2 {margin:14px 0 6px}
+[id^=local_] td,[id^=local_] th {padding:3.7px 5px}
+[id^=local_] .grid {margin:8px 0}
+}
+</style></head><body><main>
+<nav><a href="#main">结论</a><a href="#method">方法</a><a href="#as">ASSISTments</a><a href="#ct">Cognitive Tutor</a><a href="#policies">选题与推荐</a><button onclick="print()">打印 / 保存 PDF</button></nav>
+<div id="pages"></div></main>
+<script>
+const data=/*DATA*/null
+const ds=data.datasets, root=document.querySelector('#pages')
+const labels={chance:'恒定 0.5',history:'历史正确率',skill:'单知识点正确率',shrink:'平滑融合正确率',fixed:'原版 BKT',fit_global:'全局拟合 BKT',fit_skill:'分知识点拟合 BKT',independent:'独立多参数 BKT',pooled:'共享 BKT',blend:'在线加权组合',calibrated:'公共数据校准',offset:'加个人偏差校正',v2:'校准融合 v2'}
+const fmt=(p,n=4)=>p==null?'—':p.toFixed(n), pct=x=>fmt(x*100,1)+'%', num=x=>x.toLocaleString('en-US')
+const m=(d,k)=>ds[d].metrics.all.models[k]
+const improve=(d,k='fixed')=>1-m(d,'v2').brier/m(d,k).brier
+const table=(titles,rows)=>'<div class="scroll"><table><thead><tr>'+titles.map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr class="'+(r[0]===labels.v2?'em':'')+'">'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
+function page(id,label,content){
+ const count=String(1+root.children.length).padStart(2,'0')
+ root.insertAdjacentHTML('beforeend','<section class="page" id="'+id+'"><header><span>知迹　KNOWTRACE</span><span>'+label+'</span></header>'+content+'<footer><span>智能应用系统设计 · 第 20 题　/　'+data.version+'</span><span>'+count+'</span></footer></section>')
+}
+function comparison(d,group='all',keys=Object.keys(labels)){
+ const x=ds[d].metrics[group]
+ if(!x)return '<p>本组暂无样本。</p>'
+ return table(['预测方法','Brier ↓','Log Loss ↓','AUC ↑','ECE ↓','人均 Brier ↓'],keys.filter(k=>x.models[k]).map(k=>{
+  const v=x.models[k];return [labels[k],...[v.brier,v.logloss,v.auc,v.ece,v.macro_brier].map(x=>fmt(x))]
+ }))
+}
+const sets=[['as','ASSISTments'],['ct','Cognitive Tutor']]
+page('main','01　/　实验结论',`
+<h1>下一题能否答对？<br>知识追踪与学习策略对比实验</h1>
+<p class="lead">在两个公开样例的 ${num(sets.reduce((a,[d])=>a+ds[d].metrics.all.users,0))} 名留出学习者、${num(sets.reduce((a,[d])=>a+ds[d].metrics.all.n,0))} 次作答上，校准融合 v2 的概率预测误差均低于原版 BKT 和历史正确率基线。</p>
+<div class="grid">${sets.map(([d,t])=>'<div class="stat">'+t+'<span class="big">−'+pct(improve(d))+'</span>相对原版的 Brier 误差降幅<br><small>'+fmt(m(d,'fixed').brier)+' → '+fmt(m(d,'v2').brier)+'</small></div>').join('')}</div>
+<h3>新版在哪些场景更有优势？</h3>
+${table(['测试集','原版 BKT','历史正确率','共享 BKT','分知识点拟合','校准融合 v2'],sets.map(([d,t])=>[t,...['fixed','history','pooled','fit_skill','v2'].map(k=>fmt(m(d,k).brier))]))}
+<p>ASSISTments 上，v2 的 Brier 在所比较方法中最低。Cognitive Tutor 上，分知识点拟合 BKT 更好，训练数据能为这一组固定技能提供有用的先验。不能把 v2 描述为在所有课程上最优。</p>
+<div class="box">新知识点首次出现时，原版对每个人都预测 34%。共享 BKT 从同一学习者已经做过的其他知识点中借用信息。v2 再校正这种估计，首次观测的 Brier 在两个测试集上分别下降 ${sets.map(([d])=>pct(1-ds[d].metrics.cold.models.v2.brier/ds[d].metrics.cold.models.fixed.brier)).join(' 和 ')}。</div>
+<h3>如何理解这些数字</h3>
+<p>Brier 是预测概率和实际 0 或 1 结果的平均平方差。Log Loss 使用自然对数，对自信但预测错误的情况惩罚更大。ECE 按十个等宽概率区间计算预测均值与实际正确率的加权绝对差。三项越低越好。</p>
+<p>AUC 衡量正确样本的预测值高于错误样本的概率，并列计半分。人均 Brier 先对每个学习者求均值，再对人取平均，减少高频用户的影响。</p>
+<p class="note">以下区分公开测试、模拟选题与个人历史回放。概率误差降低不等于考试成绩提高。报告中的个人数据仅在本地提供数据库时出现。</p>`)
+page('method','02　/　实验方法',`
+<h2>先分学生，再按顺序逐题预测</h2>
+<p>每个学生只在一个集合内。用固定前缀和学生标识做确定性分组，目标比例 60% / 20% / 20%。训练集拟合参数，验证集选超参数，测试集只做最终评估。每名测试学生从空历史开始，每题先预测，再用本次结果更新。</p>
+${table(['数据集','训练 · 人 / 次','验证 · 人 / 次','测试 · 人 / 次'],sets.map(([d,t])=>[t,...Object.values(ds[d].split).map(v=>v.map(num).join(' / '))]))}
+<p class="note">ASSISTments 仅保留原题、技能已标注且同一学生和作答序号只出现一行的记录，按 order_id 排序。Cognitive Tutor 用首次作答正误，按步骤结束时间和行号排序。顺序是日志近似，未模拟多个步骤同时进行。</p>
+<h3>模型如何更新</h3>
+<div class="formula">预测答对概率　q = p(1 − s) + (1 − p)g<br>答对后验　p⁺ = p(1 − s) / q　　　答错后验　p⁻ = ps / (1 − q)<br>下次掌握状态　p′ = p̂(1 − f) + (1 − p̂)t</div>
+<p>p 是当前掌握概率，g、s、t、f 分别表示猜对、失误、学习转移和每次机会的遗忘率。原版使用初值 0.2、猜对 0.2、失误 0.1、学习 0.1、遗忘 0。全局与分知识点拟合在 320 组参数中最小化训练负对数似然，分知识点估计加入相当于 30 次全局观测的惩罚。</p>
+<p>共享 BKT 同时维护 24 组状态。每次根据当前答案的似然调整参数权重，再将 2% 权重均匀分回各组。掌握状态按知识点独立，参数权重在同一学习者、同一课程内共享。</p>
+<h3>校准和验证</h3>
+<p>以多种 BKT 预测和历史正确率的对数几率、首次观测标志及交互项为输入，拟合带 L2 惩罚的逻辑回归。两个训练集等权，不输入学生或题目标识。在线偏差校正随此前预测误差更新，最后按历史似然在校正值和正确率基线间加权。</p>
+${table(['验证步骤','候选值','选用'],[['参数权重回流率','0 / 0.005 / 0.02 / 0.08','0.02'],['偏差校正初始精度','关闭 / 0.25 / 1 / 4 / 16','16'],['历史基线初始权重','0 / 0.01 / 0.05 / 0.2 / 0.5','0.01']])}
+<p class="note">按两个验证集的平均 Log Loss 分阶段选择。第一步比较在线加权组合，后两步依次校正。完整细节见实验代码和 results.json。数据来自 <a href="https://github.com/CAHLR/pyBKT-examples/tree/master/data">CAHLR / pyBKT-examples</a> 的 as.csv 和 ct.csv。</p>`)
+function reliability(d){
+ const colors={fixed:'#9a6c38',history:'#677b9a',v2:'#04786d'}
+ let svg='<svg viewBox="0 0 295 175" role="img" aria-label="预测概率与真实答对比例，虚线为完全校准">'
+ for(let i=0;i<=4;i++){
+  const x=32+i*60,y=148-i*33
+  svg+='<path d="M32 '+y+' H272 M'+x+' 16V148" stroke="#e2ecef"/><g fill="#466373" font-size="9"><text x="2" y="'+(y+3)+'">'+(25*i)+'%</text><text x="'+x+'" y="163" text-anchor="middle">'+(25*i)+'%</text></g>'
+ }
+ svg+='<path d="M32 148L272 16" stroke="#718990" stroke-dasharray="3 4"/>'
+ for(const [key,color] of Object.entries(colors)){
+  const pts=ds[d].calibration.filter(x=>x.model===key)
+  const xy=r=>[32+240*r.predicted,148-132*r.observed]
+  svg+='<polyline fill="none" stroke="'+color+'" stroke-width="1.8" points="'+pts.map(r=>xy(r).join(',')).join(' ')+'"/>'
+  for(const r of pts){const [x,y]=xy(r);svg+='<circle cx="'+x+'" cy="'+y+'" r="3" fill="'+color+'"><title>'+labels[key]+' · '+r.n+' 次 · 预测 '+pct(r.predicted)+' / 实际 '+pct(r.observed)+'</title></circle>'}
+ }
+ return svg+'</svg><div class="legend">'+Object.entries(colors).map(([k,c])=>'<span style="--c:'+c+'">'+labels[k]+'</span>').join('')+'</div>'
+}
+for(const [i,[d,name]] of sets.entries()){
+ const a=ds[d],all=a.metrics.all
+ page(d,'0'+(3+i)+'　/　公开数据测试',`
+ <h2>${name}　<span style="font-weight:400;font-size:16px">${all.users} 人 · ${num(all.n)} 次作答 · 正确率 ${pct(all.correct/all.n)}</span></h2>
+ <p>${d==='as'?'v2 在此测试集上的 Brier、Log Loss 和 ECE 最低。相较于共享 BKT，进一步校准带来的误差下降幅度较小。':'分知识点拟合在本组上表现最好。v2 的 Brier 和 Log Loss 优于原版，但 AUC 略低于原版。全局拟合与 v2 的 Brier 差异区间跨零。'}</p>
+ <label class="interactive">切换样本　<select data-id="${d}"><option value="all">全部作答</option><option value="cold">首次遇到知识点</option><option value="repeat">重复练习</option></select></label>
+ <div id="table-${d}">${comparison(d)}</div>
+ <div class="grid"><div><h3>校准曲线</h3>${reliability(d)}<p class="note">横轴为预测概率，纵轴为实际正确率。越靠近对角虚线越好。仅显示非空区间。</p></div>
+ <div><h3>首次和重复观测</h3>
+ ${table(['分组','次数','原版','v2'],['cold','repeat'].map(s=>[s==='cold'?'首次':'重复',num(a.metrics[s].n),fmt(a.metrics[s].models.fixed.brier),fmt(a.metrics[s].models.v2.brier)]))}
+ <p class="note">这里的首次指某名学生第一次作答某个知识点。分组表展示 Brier。全部作答的曲线和分组表不随上面的筛选变化。</p>
+ <p class="note">全局拟合参数（初值、学习、猜测、失误）为 ${a.global_params.join(' / ')}。训练集涉及 ${Object.keys(a.skill_params).length} 个知识点。</p></div></div>
+ <h3>v2 与基线的 Brier 差值</h3>
+ <p class="note">按学生配对重采样 2,000 次，报告 95% 百分位区间。负值有利于 v2。以下为全部作答的结果。</p>
+ ${table(['对照方法','差值','95% 区间'],['fixed','history','fit_global','fit_skill'].map(k=>{let [x,l,h]=a.ci[k].brier;return [labels[k],fmt(x,5),'['+fmt(l,5)+', '+fmt(h,5)+']']}))}`)
+}
+const sim=data.simulation
+page('policies','05　/　仿真实验',`
+<h2>选题覆盖面与复习优先级</h2>
+<p>以固定种子 ${sim.seed} 生成 ${num(sim.n)} 名模拟学习者。每人面对 12 个知识点、每点 3 档难度各 2 题，同一人的各策略共用预先生成的题目结果。此实验用于检查算法行为，不代表学生的学习收益。</p>
+<h3>实验一　每轮 15 题，覆盖多少知识点？</h3>
+${table(['选题方式','平均覆盖 / 12','单题信息量','平均正确率'],Object.entries(sim.selection).map(([k,v])=>[({fixed:'固定顺序 · 同类题相邻',random:'随机不放回',adaptive:'逐题调难度',balanced:'逐题调难度 + 覆盖优先'})[k],fmt(v.skills[0],2),fmt(v.information[0]),pct(v.accuracy[0])]))}
+<p>题目答对概率采用 Rasch 形式，按学习者基础水平、知识点差异和题目难度生成。用 p(1−p) 衡量单题对能力估计的理论信息量，最高 0.25。这里使用模拟器已知的真实概率，选题器看不到它。</p>
+<div class="box">优先覆盖的规则只在新颖度和难度差相同时生效。同一知识点练过两次后，优先选其他知识点。平均覆盖由 ${fmt(sim.selection.adaptive.skills[0],2)} 增至 ${fmt(sim.selection.balanced.skills[0],2)}，单题信息量下降 ${pct(1-sim.selection.balanced.information[0]/sim.selection.adaptive.information[0])}。随机选题覆盖更广，信息量更低。</div>
+<h3>实验二　6 步复习能否兼顾薄弱点与先修关系？</h3>
+${table(['复习顺序','最弱 4 点召回率','后续错题率','平均违反先修次数'],Object.entries(sim.review).map(([k,v])=>[({fixed:'知识点顺序',random:'随机不放回',priority:'仅按薄弱程度',path:'薄弱优先 + 必要先修'})[k],pct(v.weak_recall[0]),pct(v.future_error_rate[0]),fmt(v.violations[0],2)]))}
+<p>知识图谱含四条长度为 3 的先修链。每点先做 6 道题，之后比较各策略选出的 6 个知识点。用模拟器中能力最低的 4 点作为参照，检查选中某点时是否已先选必要前置。</p>
+<p>仅按薄弱程度选取时召回率最高，但会跳过先修知识。加入先修约束后，弱点召回率为 ${pct(sim.review.path.weak_recall[0])}，高于固定顺序的 ${pct(sim.review.fixed.weak_recall[0])}，同时满足全部先修约束。</p>
+<p class="note">后续错题率指在选出的知识点上另抽一道中等题时，未接受干预的模拟错误率。数值较高表示找到了较难内容。实验没有模拟教学干预、遗忘或复习后的成绩提升。固定顺序对题库排列敏感。</p>`)
+for(const [key,r] of Object.entries(ds).filter(([k])=>k.startsWith('local_'))){
+ const x=r.metrics.all
+ page(key,'06　/　本地数据 · 探索性分析',`
+ <h2>个人历史回放 · 课程 ${key.slice(6)}</h2>
+ <p class="lead">共有 ${x.n} 条有效 BKT 记录，其中 ${x.correct} 次答对、${x.n-x.correct} 次答错。未将个人记录用于公开模型训练或超参数选择。</p>
+ <div class="grid"><div class="stat">原版 BKT 的 Brier<span class="big">${fmt(x.models.fixed.brier,5)}</span>固定先验和学习参数</div>
+ <div class="stat">校准融合 v2 的 Brier<span class="big">${fmt(x.models.v2.brier,5)}</span>相对原版变化 ${fmt(-improve(key)*100,1)}%</div></div>
+ ${comparison(key)}
+ <h3>不同阶段的 Brier</h3>
+ ${table(['阶段','答对 / 作答','原版','历史正确率','共享 BKT','v2'],['cold','repeat'].filter(k=>r.metrics[k]).map(s=>{const g=r.metrics[s];return [s==='cold'?'首次':'重复',g.correct+' / '+g.n,...['fixed','history','pooled','v2'].map(k=>fmt(g.models[k].brier,5))]}))}
+ <div class="box">该历史中 Brier 最低的是${labels[Object.entries(x.models).sort((a,b)=>a[1].brier-b[1].brier)[0][0]]}。本地样本只来自一位学习者，不用同一批记录挑选部署版本。类别不平衡时，少数错误就能明显改变 AUC。</div>
+ <h3>继续验证的方法</h3>
+ <p>在学习报告切换到“升级后记录”，比较同一批新增作答中四种预测的误差。尽量覆盖不同难度、题型及多天的独立题目。主观题、盲测和重复保护期内的同题不计入诊断。</p>
+ <p class="note">这部分来自既有作答日志的顺序回放，不能当作升级后真实运行结果。只在能够匹配课程的有效事件上比较，未输出学生标识、题干和作答内容。</p>`)
+}
+function switchTable(el,group){const d=el.dataset.id;document.querySelector('#table-'+d).innerHTML=comparison(d,group)}
+const inputs=document.querySelectorAll('[data-id]')
+inputs.forEach(el=>el.onchange=()=>switchTable(el,el.value))
+onbeforeprint=()=>inputs.forEach(el=>switchTable(el,'all'))
+onafterprint=()=>inputs.forEach(el=>switchTable(el,el.value))
+</script></body></html>

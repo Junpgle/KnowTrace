@@ -22,7 +22,9 @@ from .ai import AIConfigError, AIServiceError, OllamaProvider, compact, grounded
 from .mimo import MimoProvider
 from .parser import ParseError, SUPPORTED_EXTENSIONS, extract_chunks
 from .questions import validate_generated_questions, validate_question_fields
+from .profiles import register_profiles
 from .quiz_api import register_quiz_routes
+from .tutor import register_tutor
 from .short_answer_review import register_short_answer_review
 from .question_batch_api import register_question_batch_routes
 from .question_quality_api import register_question_quality_routes
@@ -82,6 +84,10 @@ class KnowledgePointUpdate(BaseModel):
         if not value:
             raise ValueError(f"{info.field_name} cannot be blank; use null to clear optional fields")
         return value
+
+
+class SkillLabel(BaseModel):
+    skill: Literal["recall", "application", "reasoning"] | None
 
 
 class GenerateQuestionsRequest(BaseModel):
@@ -180,7 +186,7 @@ def create_app(*, db_path: str | Path | None = None,
     @app.post("/api/courses", status_code=201)
     def add_course(payload: CourseCreate):
         cid = _uuid()
-        # A single local user for M1. Schema keeps user IDs for future accounts.
+        # Course material belongs to the local workspace and is shared by learning profiles.
         with transaction(database) as db:
             db.execute("INSERT OR IGNORE INTO users (id,username,display_name) VALUES (?,?,?)",
                        ("local", "local", "Local learner"))
@@ -560,7 +566,9 @@ def create_app(*, db_path: str | Path | None = None,
         return {"id": knowledge_point_id, "review_status": payload.decision}
 
     def question_version_detail(db: sqlite3.Connection, version_id: str) -> dict:
-        row = db.execute("""SELECT v.*,q.course_id,q.origin FROM question_versions v
+        row = db.execute("""SELECT v.*,q.course_id,q.origin,
+                             (SELECT skill FROM question_skills WHERE version_id=v.id) AS skill
+                             FROM question_versions v
                              JOIN questions q ON q.id=v.question_id
                              WHERE v.id=? AND q.archived_at IS NULL""", (version_id,)).fetchone()
         if row is None:
@@ -746,6 +754,20 @@ def create_app(*, db_path: str | Path | None = None,
                            (new_id,origin["chunk_id"],origin["evidence_note"]))
             return question_version_detail(db,new_id)
 
+    @app.put("/api/question-versions/{version_id}/skill")
+    def label_skill(version_id: str, payload: SkillLabel):
+        with transaction(database) as db:
+            version = question_version_detail(db, version_id)
+            if version["question_type"] == "short_answer":
+                raise HTTPException(422, "Only objective answers enter skill statistics")
+            if payload.skill is None:
+                db.execute("DELETE FROM question_skills WHERE version_id=?", (version_id,))
+            else:
+                db.execute("""INSERT INTO question_skills(version_id,skill) VALUES(?,?)
+                    ON CONFLICT(version_id) DO UPDATE SET skill=excluded.skill""",
+                    (version_id, payload.skill))
+            return {"skill": payload.skill}
+
     @app.post("/api/question-versions/{version_id}/review")
     def review_question(version_id: str,payload: ReviewQuestionRequest):
         with transaction(database) as db:
@@ -781,8 +803,10 @@ def create_app(*, db_path: str | Path | None = None,
 
     recover_question_batches = register_question_batch_routes(app, database, resolve_provider)
     register_question_quality_routes(app, database)
+    register_profiles(app, database)
     register_quiz_routes(app, database)
     register_short_answer_review(app, database, resolve_provider)
+    register_tutor(app, database, resolve_provider)
     def extract_batch_pages(document_id: str, start: int, end: int,
                             visual: bool, provider: str):
         return extract_document_knowledge(document_id, ExtractKnowledgeRequest(

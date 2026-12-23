@@ -1,0 +1,107 @@
+{
+  "repetitions": 2000,
+  "groups": {
+    "independent": {
+      "learners": 87906,
+      "answers": 13280651,
+      "active": 17534,
+      "n": 280509,
+      "added": 30,
+      "lost": 0,
+      "declined": 804,
+      "improved": 1156,
+      "interval": [
+        -1.6915788666434e-05,
+        -1.0465517080253602e-05
+      ],
+      "models": {
+        "v2": {
+          "macro_brier": 0.2165696052382843,
+          "brier": 0.1762386059446728,
+          "people_better": 0,
+          "people_worse": 0
+        },
+        "v6": {
+          "macro_brier": 0.21514435917984942,
+          "brier": 0.1729171414985461,
+          "people_better": 12030,
+          "people_worse": 5504
+        },
+        "v7": {
+          "macro_brier": 0.21513080301721413,
+          "brier": 0.17281193097163486,
+          "people_better": 12060,
+          "people_worse": 5474
+        }
+      }
+    },
+    "xes": {
+      "learners": 18066,
+      "answers": 4749809,
+      "active": 5776,
+      "n": 105317,
+      "added": 8,
+      "lost": 0,
+      "declined": 176,
+      "improved": 510,
+      "interval": [
+        -1.932204598962145e-06,
+        3.188592504357499e-07
+      ],
+      "models": {
+        "v2": {
+          "macro_brier": 0.17492402386258418,
+          "brier": 0.11902190143475937,
+          "people_better": 0,
+          "people_worse": 0
+        },
+        "v6": {
+          "macro_brier": 0.1744172475677785,
+          "brier": 0.11896894989284237,
+          "people_better": 3178,
+          "people_worse": 2598
+        },
+        "v7": {
+          "macro_brier": 0.17441642749366434,
+          "brier": 0.118966420002009,
+          "people_better": 3186,
+          "people_worse": 2590
+        }
+      }
+    },
+    "ednet": {
+      "learners": 69840,
+      "answers": 8530842,
+      "active": 11758,
+      "n": 175192,
+      "added": 22,
+      "lost": 0,
+      "declined": 628,
+      "improved": 646,
+      "interval": [
+        -2.462155932473254e-05,
+        -1.5156368798484858e-05
+      ],
+      "models": {
+        "v2": {
+          "macro_brier": 0.23702758091663476,
+          "brier": 0.2106345353756431,
+          "people_better": 0,
+          "people_worse": 0
+        },
+        "v6": {
+          "macro_brier": 0.23515114576526544,
+          "brier": 0.20534819825534947,
+          "people_better": 8852,
+          "people_worse": 2906
+        },
+        "v7": {
+          "macro_brier": 0.2351313331264184,
+          "brier": 0.20518126107111476,
+          "people_better": 8874,
+          "people_worse": 2884
+        }
+      }
+    }
+  }
+}

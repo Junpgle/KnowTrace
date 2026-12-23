@@ -1,0 +1,25 @@
+{
+  "policy": "brier_switch_v5",
+  "base": "locked.json",
+  "comparison": "locked_trial.json",
+  "frozen": "2026-12-21T13:30:28.779401+00:00",
+  "params": "oriented/direct 340 each, .75 tree share, .2/.04 original, .55/.70 weight, .25 minimum and .025 signal, v41 agreement factor",
+  "cohorts": [
+    "ednet_fifth",
+    "algebra_2008_2009",
+    "bridge_to_algebra_2008_2009"
+  ],
+  "criterion": "primary endpoint on pooled fresh year set: lower macro and micro vs v2, v4 and v4.1, at least as many distinct beneficiaries vs v2 as v4 and v4.1, no increase in people losing more than 0.002 vs v2 compared to either. All original switch positions and prefix limits must hold, all fresh student identifiers disjoint. Do not refit after validation.",
+  "hashes": {
+    "backend/knowtrace/fusion.py": "a782173cdf542163e159bacae66861e9b6e1ec20a7c6c94324e6c33a4a4b8d7f",
+    "backend/knowtrace/fusion_oriented.json": "d2eecb605151b4122643db6bdcb27daffaad5c73e2f059ea39c3aa7c9b12f124",
+    "backend/knowtrace/fusion_direct.json": "ee67c0c6c0253a3174fe3ee3ec7a3aae49baf793b737604617ad9dbf91a10d5d",
+    "backend/knowtrace/forecast_log.py": "ac47c237b98e569ba3c65e721241eb66ba3f0c2619ec9873ff84a482417bf5e8",
+    "experiments/fusion_fit.py": "ef39ce9b4dd8bd40c23cc952b654e00502b5dcee14c0698df179523e1741de14",
+    "experiments/fusion_eval.py": "4c5562dd1e7ff07c4ba5787144531794a0d741a5977b73b711bba27d904e9c8d",
+    "experiments/external_data.py": "bdf29589db91b1632b765095c2d4b4c9e801a62290847e05137c307255b78ae6",
+    "experiments/external_eval.py": "62599eb93424e6e740d8c5886070646a94e490f4bf7d4c51debad29383ba68d9",
+    "experiments/disagreement.py": "66df13efdbd12e8cf52b860588c9d2a46a7f80b73db507faed227eaad771b1d1",
+    "experiments/year_data.py": "8783d76d5f9077938a6c61c3b8b69a9e1a03ee40a6e7855494f41cec343b7631"
+  }
+}

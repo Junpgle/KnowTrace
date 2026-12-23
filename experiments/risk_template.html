@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>知迹 · 自动选模的预测效果与个体风险</title>
+<style>
+:root{--ink:#153448;--soft:#506876;--teal:#006b60;--blue:#315b83;--rust:#a64a26;--line:#d9e5e6;--mint:#e5f5f0;--paper:#f3f7f7}
+*{box-sizing:border-box}
+body{margin:0;background:#e8efef;color:var(--ink);font:14px/1.68 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main,nav{max-width:870px;margin:auto}
+.page{background:white;border-radius:9px;margin:18px auto;padding:36px 48px 30px}
+a{color:var(--teal);text-underline-offset:3px}
+header,footer,.row,nav,.legend{display:flex;align-items:center;justify-content:space-between;gap:12px}
+nav{padding:18px 0 0;flex-wrap:wrap}nav a{text-decoration:none;font-weight:600}
+header{border-bottom:1px solid #b4cbd2;padding-bottom:9px;color:var(--teal);font-size:12px;font-weight:650;letter-spacing:.6px}
+header b{background:var(--teal);color:white;border-radius:5px;padding:4px 7px;margin-right:8px}
+footer{margin-top:25px;color:var(--soft);font-size:11.5px;padding-top:9px;border-top:1px solid var(--line)}
+h1,h2,h3,p,ul,figure{margin:0}h1{font-size:34px;line-height:1.35;margin:24px 0 11px}
+h2{font-size:26px;line-height:1.38;margin:19px 0 11px}h3{font-size:16px;line-height:1.5;margin:19px 0 8px}
+p{margin-bottom:9px}.lead{font-size:15px;color:#385769}.note,small,figcaption{font-size:12.3px;color:var(--soft);line-height:1.65}
+strong,.good{color:var(--teal)}.bad{color:var(--rust)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin:15px 0}
+.panel{padding:13px 16px;border-radius:8px;background:var(--paper)}
+.panel b{font-size:25px;line-height:1.5;display:block;color:var(--blue);margin:3px 0}
+.panel.primary{background:var(--mint)}.primary b{color:var(--teal)}
+.block{border-left:3px solid var(--teal);background:#eff7f5;padding:12px 15px;margin:13px 0}
+.block p:last-child,.panel p:last-child,.band p:last-child{margin-bottom:0}
+.band{padding:14px 17px;background:#143949;color:#fff;border-radius:8px;margin:13px 0}
+.band strong{color:#9ceada}.band .note{color:#c9dadd}
+.row{flex-wrap:wrap;margin:14px 0 8px}.row h3{margin:0}
+.scroll{max-width:100%;overflow:auto;margin:8px 0 12px}
+table{border-collapse:collapse;width:100%;text-align:right;font-size:12.6px;line-height:1.45}
+th,td{padding:7px 5px;border-bottom:1px solid #e0e9eb;white-space:nowrap}
+th:first-child{text-align:left}
+thead th{background:#edf3f6;font-weight:650;color:#405e6d}
+tbody th{font-weight:510}
+tr.picked>*{background:var(--mint);color:var(--teal);font-weight:700}
+tr.sub>*{background:#f0f5fa;color:#284e74}
+.tight th,.tight td{padding:5px 5px}
+svg{display:block;width:100%;height:auto}
+legend{padding:0}.legend{justify-content:flex-start;flex-wrap:wrap;color:var(--soft);font-size:12px;margin:8px 0}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;background:var(--c);border-radius:2px;margin-right:6px}
+button,select{cursor:pointer;background:white;color:var(--teal);border:1px solid #a9c3c9;border-radius:7px;padding:6px 10px;font:inherit;max-width:100%}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #1963be;outline-offset:3px}
+.steps{border-top:1px solid var(--line);margin-top:14px}
+.steps div{display:grid;grid-template-columns:94px 1fr;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.steps b{color:var(--teal)}
+.math{font-family:Georgia,"Times New Roman",serif;font-size:16px;line-height:1.7;letter-spacing:.15px}
+.steps.compact div{grid-template-columns:124px 1fr;padding:8px 0;font-size:13px}
+.flow{display:flex;gap:3px;border-radius:5px;overflow:hidden;height:20px;margin:12px 0 8px}
+.flow i{min-width:2px}
+.trace{display:grid;grid-template-columns:repeat(18,1fr);gap:3px;margin:11px 0}
+.trace b{padding:5px 0;text-align:center;font-size:12px;border-radius:4px;background:#e4edf6;color:#315b83}
+.trace .mix{background:#d6f1e9;color:#0a6358}.trace .cap{background:#fae9d7;color:#834123}
+.trace .focus{outline:2px solid #16394b;outline-offset:0}
+.control{display:flex;align-items:center;gap:15px;flex-wrap:wrap}
+input[type=range]{accent-color:var(--teal);flex:1;min-width:170px}
+#forest{min-width:620px}
+#transition{max-width:100%}
+#dataRows{font-size:12px}
+#takeaway{min-height:46px}
+kbd,code{font:12px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+.source div{line-height:1.6}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+@media screen and (max-width:690px){
+ .page{margin:10px auto;padding:22px 16px}
+ nav{margin:0 14px;font-size:13px;gap:10px}
+ .grid{grid-template-columns:1fr;gap:9px}
+ header{letter-spacing:0;font-size:11px;gap:6px}
+ h1{font-size:26px}h2{font-size:22px}
+ th:first-child{position:sticky;left:0;background:#f1f6f7}
+ tr.picked th{background:var(--mint)}tr.sub th{background:#f0f5fa}
+ .trace{grid-template-columns:repeat(9,1fr);gap:5px}
+ .steps div,.steps.compact div{grid-template-columns:1fr;gap:3px}
+ .panel b{font-size:23px}footer{font-size:11px}
+}
+#matched .panel b{font-size:22px}
+@page{size:A4;margin:0}
+@media print{
+ #matched,#pilots{line-height:1.54}
+ #matched .grid{margin:9px 0}
+ #matched .panel{padding:10px 12px}
+ #matched h3,#pilots h3{margin:12px 0 6px}
+ #matched .row,#pilots .row{margin:9px 0 4px}
+ #matched .row h3,#pilots .row h3{margin:0}
+ #matched .scroll,#pilots .scroll{margin:6px 0 8px}
+ #matched th,#matched td{padding:4px}
+ #matched .note,#pilots .note{line-height:1.52}
+ #matched .block,#pilots .block{padding:10px 14px;margin:9px 0}
+ *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ body{background:white;font-size:10.3pt}
+ main{max-width:none}.page{width:210mm;min-height:296mm;margin:0;position:relative;border-radius:0;padding:13mm 15mm 20mm;break-after:page}.page:last-child{break-after:auto}
+ footer{position:absolute;left:15mm;right:15mm;bottom:10mm}
+ .scroll{overflow:visible}a{text-decoration:none}nav,.controls{display:none!important}
+ table{font-size:12.3px}th,td{padding:6px 5px}
+ .panel b{font-size:23px}
+ h1{font-size:31px}
+ #methods th,#methods td{padding:3px 4px}
+ #windows th,#windows td{padding:3.8px 5px}
+ #windows .grid{margin:11px 0}
+ #windows .panel{padding:10px 14px}
+ #methods,#windows{line-height:1.55}
+ #methods h3,#windows h3{margin:12px 0 5px}
+ #methods .scroll,#windows .scroll{margin:6px 0 9px}
+ #methods .block,#windows .block{padding:10px 14px;margin:10px 0}
+ #methods .row,#windows .row{margin:6px 0}
+ #methods .row h3,#windows .row h3{margin:4px 0}
+ #methods .note,#windows .note{line-height:1.5}
+}
+</style>
+</head>
+<body>
+<nav aria-label="实验目录">
+  <a href="#summary">主要发现</a><a href="#policy">选模演示</a><a href="#methods">算法对比</a>
+  <a href="#courses">分组结果</a><a href="#windows">切换后表现</a><a href="#matched">同题配对</a><a href="#pilots">补充验证</a><a href="#sources">来源与复核</a>
+  <button type="button" onclick="window.print()">打印八页附录</button>
+</nav>
+<main>
+<section class="page" id="summary">
+<header><span><b>KT</b>知迹 · 学习效果预测实验</span><span>研究问题与结论</span></header>
+<h1>切换预测模型后，谁的误差变大了？</h1>
+<p class="lead">同一名学生在不同课程中可能适合不同的预测模型。历史排名靠前的模型，下一题未必更准。本实验将旧版直接切换与新版逐步调整答对概率的做法进行比较。</p>
+<div class="grid" id="headline"></div>
+<h3>按同一学生、同一门课配对</h3>
+<p id="population"></p>
+<div class="scroll"><table id="outcomes"></table></div>
+<p class="note">以始终采用校准融合 v2 为基准。每组 Brier 为答对概率与实际正误之差的平方均值，越低越好。Brier 差绝对值不超过 10⁻¹² 记为持平。切换指至少一次与 v2 的概率相差超过 10⁻¹²。</p>
+<h3>旧版退步的组，在新版中发生了什么？</h3>
+<div id="transition"></div>
+<p id="movement"></p>
+<div class="block" id="cost"></div>
+<h3>平均改善有多大</h3>
+<p id="headlineCI"></p>
+<p class="note">这些统计描述下一次作答的概率预测。算法没有改变判分、知识掌握度更新或选题策略。真实学习成绩是否提高，仍需独立的教学干预实验。</p>
+<footer><span>KnowTrace · 智能教育评测与个性化学习系统</span><b>01 / 08</b></footer>
+</section>
+
+<section class="page" id="policy">
+<header><span><b>KT</b>个人与课程独立建模</span><span>决策过程</span></header>
+<h2>先看历史优势，再判断本题该不该调</h2>
+<p class="lead">每道有效诊断题都保留四个模型给出的答对概率。系统使用本课程此前已经完成的诊断，在判分前决定下一次预测，随后用同一个答题结果更新所有模型。</p>
+<div class="steps">
+<div><b>01　排名</b><span>前 10 次用 v2。之后比较累计平方误差加保护项，v2、共享 BKT、历史正确率和固定参数 BKT 的保护项分别为 0、0.2、3.2、6.2。并列时按上述顺序取第一个。旧版在这里直接采用第一名。</span></div>
+<div><b>02　确认</b><span>同一候选须连续两次领先，最近 5 次的累计误差低于 v2。设每次相对 v2 减少的平方误差为 d，要求 Σd ≥ 0.75 √Σd²。该门槛用于抑制波动，不代表显著性检验。</span></div>
+<div><b>03　纠偏</b><span>最近 10 次实际正确率与 v2 平均预测至少相差 10 个百分点。低估时只允许向上调，高估时只允许向下调。初始混合比例为候选和 v2 各一半。</span></div>
+<div><b>04　限幅</b><span>假设本题答对、答错各一次，按照两种结果中较差的一种限制权重。第一条上限约束整段新版记录，第二条从第一次实际调整起算，包含之后恢复使用 v2 的作答。</span></div>
+</div>
+<div class="band">
+  <strong>两条平均误差上限如何同时成立</strong>
+  <p>设已归档 n 次，首次调整以来有 m 次，累计额外平方误差为 D。此前未调整时每项差值为零，因此两个范围共用 D。下一题最多允许增加的误差为</p>
+  <div class="math">A = min { 0.002 (n + 1) − D,　0.005 (m + 1) − D }.</div>
+  <p class="note">设 v2 的概率为 p，向上调整时 r = p，向下时 r = 1 − p。改变量 z 的最坏额外误差为 z(2r + z)，故 z ≤ √(r² + A) − r。每一步都满足两条不等式，即能从空记录逐步推出两条累计上限。</p>
+</div>
+<div class="row"><h3>模拟演示 · 数据结构</h3><span class="controls note">拖动进度查看每次判分前的决策</span></div>
+<div class="control controls"><label for="step">预测第 <output id="stepValue">17</output> 题</label>
+<input type="range" min="1" max="18" value="17" id="step"><button type="button" id="revert">查看答错之后</button></div>
+<div class="trace" id="trace" aria-label="从第 1 题到第 18 题的策略选择"></div>
+<div class="legend"><span style="--c:#aec7df">沿用 v2</span><span style="--c:#e1a46b">降低候选权重</span><span style="--c:#84cbb4">各占一半</span></div>
+<div aria-live="polite" class="panel" id="stepInfo"></div>
+<p class="note" style="margin-top:10px">前 16 题均答对。第 17 题若答错，第 18 题便因最近 5 次的优势消失而退回 v2。样例仅用于展示决策顺序，未纳入公开测试。</p>
+<footer><span>同批作答先一起预测，收到整批反馈后才更新模型</span><b>02 / 08</b></footer>
+</section>
+
+<section class="page" id="methods">
+<header><span><b>KT</b>同一批题上的十二种方法</span><span>算法与消融实验</span></header>
+<h2>哪些改动降低了切换风险？</h2>
+<p class="lead">各方法处理相同的作答序列，计分时保留预热期的题。表中退步组数以固定 v2 为参照。</p>
+<div class="row"><h3 id="metricScope">七组新增数据合计</h3>
+  <div class="controls toolbar"><label for="scope">数据范围</label><select id="scope"></select></div></div>
+<div class="scroll"><table id="metricTable"></table></div>
+<p class="note">Brier、对数损失与校准误差 ECE 越低越好，AUC 越高越好。ECE 采用十个等宽区间，AUC 对并列计半分。</p>
+<div class="block" id="takeaway" aria-live="polite"></div>
+<h3>如何读消融对照</h3>
+<p>直接选第一名只看 Brier。旧版加上保护项。简单混合取旧版预测与 v2 的均值。稳定性筛选再加连续确认、近期优势、波动门槛和全程限幅。单上限版加入纠偏，双上限版再约束切换后的风险。</p>
+<p>去掉限幅时，确认和纠偏通过后直接按一半混合。宽松版只要求一次领先，候选占 75%，保留全程上限，未引入纠偏。</p>
+<h3>参数怎样确定</h3>
+<p>用原两套数据的 936 名验证学习者比较 72 组稳定性规则，再比较 40 组纠偏方案。满足最低收益约束后，优先降低退步比例和正向超额损失。随后单独检查从首次调整起算的上限。</p>
+<div class="scroll"><table class="tight" id="limits"></table></div>
+<p class="note">两组平均收益指原验证集相对 v2 的 Brier 降幅等权平均。0.005 沿用明显退步的判定阈值。</p>
+<footer><span>验证选择与公开评估分开保存 · 指标按未舍入的概率计算</span><b>03 / 08</b></footer>
+</section>
+
+<section class="page" id="courses">
+<header><span><b>KT</b>不同来源上的表现</span><span>跨数据集复核</span></header>
+<h2>平均值之外，哪些课程仍不适合切换？</h2>
+<p class="lead">前两行是早期留出测试，后七行是本轮新增来源。每名学习者从空状态开始，不使用未来成绩、题目答案或其他课程的个人记录。</p>
+<div class="scroll"><table class="tight" id="dataRows"></table></div>
+<p class="note">固定 v2、旧版与新版三列均为 Brier。退步栏为相对固定 v2 误差增加的组合数，由旧版到双上限版。不同来源难度、题型和反馈时机不同，只在同一行比较策略。</p>
+<h3>双上限版减固定 v2 · 每百万分之一 Brier</h3>
+<div class="scroll"><svg id="forest" role="img" aria-label="各来源按学生配对重采样的 Brier 差值与百分之九十五区间"></svg></div>
+<p class="note">点为按作答加权的差值，横线为按学生整组重采样 2,000 次所得的 95% 百分位区间。负值有利于新版。区间跨零时方向不确定。未对多个来源进行多重比较校正。</p>
+<div class="block" id="sourcesTake"></div>
+<p id="oldData"></p>
+<footer><span>全程保留同一学习者的不同学科，避免拆开后抽样</span><b>04 / 08</b></footer>
+</section>
+
+<section class="page" id="windows">
+<header><span><b>KT</b>同一时间起点与相同题目</span><span>切换后的局部风险</span></header>
+<h2>从第一次真正改变概率开始计分</h2>
+<p class="lead">全程分数会受到预热期影响。为检查切换本身，从新版第一次改变 v2 概率的那批题起，截取相同的作答给各策略评分。首次调整前的成绩不计入这个比较。</p>
+<div class="row"><h3 id="windowScope">七组新增数据合计</h3>
+<div class="controls toolbar"><label for="which">观察范围</label><select id="which"></select></div></div>
+<div class="scroll"><table id="timing"></table></div>
+<p class="note">单题反馈时一批就是一题。同时反馈的题按整批处理。前五批包含首次调整所在批次，不足五批则使用全部可用记录。</p>
+<div class="grid" id="tail"></div>
+<p id="windowCaution"></p>
+<h3>按旧版改变概率的次数分组</h3>
+<div class="scroll"><table id="exposure"></table></div>
+<p class="note">全程评分，退步和受益均相对固定 v2。调整总次数只有回放结束后才知道，线上决策未使用这一信息。</p>
+<h3>反馈延迟会怎样影响结果</h3>
+<p>同一批 Eedi 数据分别按分钟和按天反馈。保持相同题目与更新顺序，按天结果不重复计入合计。</p>
+<div class="scroll"><table id="latency" class="tight"></table></div>
+<div class="block" id="delayTake"></div>
+<footer><span>首次调整后的上限覆盖完整后续前缀，不约束任意滑动窗口</span><b>05 / 08</b></footer>
+</section>
+
+<section class="page" id="matched">
+<header><span><b>KT</b>保持比较对象一致</span><span>学生和题目配对</span></header>
+<h2>退步变少，有多少来自少切换？</h2>
+<p class="lead">先固定学生与课程组合，再固定实际改动的题目。后续是否切换只有回放结束后才知道，这里的分组只用于分析。</p>
+<div class="row"><h3 id="pairScope"></h3>
+ <div class="controls toolbar"><label for="matchSelect">样本</label><select id="matchSelect"></select></div></div>
+<div class="grid" id="cohorts"></div>
+<h3>从旧版逐步加入筛选、混合和误差上限</h3>
+<div class="scroll"><table class="tight" id="funnel"></table></div>
+<p class="note">上表在所选范围的全部作答上计分。“仅保留同组”将新版从未干预的组恢复为 v2，其他组沿用旧版。“再固定题目”只在新版实际调整的题上直接使用旧候选。退步始终以 v2 为参照。</p>
+<h3 id="itemHeading"></h3>
+<div class="scroll"><table class="tight" id="itemCompare"></table></div>
+<p id="pairedCI" class="note"></p>
+<div id="pairedTake" class="block" aria-live="polite"></div>
+<p class="note">长序列在按题统计中权重更高。按组统计时先分别求出每组的均值，再取平均。只看改动题时，两条平均误差上限均不适用。</p>
+<footer><span>同题比较衡量历史预测差异，无法识别教学干预的因果效应</span><b>06 / 08</b></footer>
+</section>
+
+<section class="page" id="pilots">
+<header><span><b>KT</b>补充验证 · 原 AS 与 CT</span><span>候选方案取舍</span></header>
+<h2>还能在保留收益的同时减少退步吗？</h2>
+<p class="lead">比较五种候选方案。如果退步组数减少，还要检查受益组数、按题平均和按组平均的改善能否保留。这里只使用原训练集与验证集，不改变已发布的规则。</p>
+<div class="row"><h3 id="trialScope"></h3>
+ <div class="controls toolbar"><label for="splitSelect">划分</label><select id="splitSelect"><option value="valid">验证集</option><option value="train">训练集</option></select></div></div>
+<div class="scroll"><table class="tight" id="alternativeTable"></table></div>
+<p class="note">收益为固定 v2 的 Brier 减去该方法的 Brier，越大越好。组数为与 v2 比较后的结果。最后一列只计入退步幅度超过 0.0001 的组。</p>
+<div id="altTake" class="block" aria-live="polite"></div>
+<h3>每个方案改了什么？</h3>
+<div class="steps compact">
+<div><b>退步后收紧</b><span>当累计误差高于 v2 时，缩小当前题可用的误差额度。</span></div>
+<div><b>限制过度自信</b><span>若调整将概率从 0.5 往更极端的方向推，额外限制上调或下调幅度。</span></div>
+<div><b>保留部分收益</b><span>累计平方误差比 v2 少 0.02 以上时，本题最坏情况至多消耗已获收益的 75%。</span></div>
+<div><b>领先时降权</b><span>累计表现优于 v2 时，把候选目标权重从 50% 降至 25%，观察收益和退步的变化。</span></div>
+<div><b>结合近期特征</b><span>以 v2 对数几率为起点，结合连对连错、知识点间隔、历史残差和模型差异拟合逻辑回归。原候选提出调整且校正模型稳定领先时，可用后者混合。</span></div>
+</div>
+<h3>为什么维持当前版本？</h3>
+<p>在验证集上，领先时降权使退步组从 86 减到 77，受益组从 74 增至 83，但按题平均收益少约 39%。结合近期特征使受益组增至 84，退步组仍有 86，按组平均收益下降。没有方案同时满足上述要求。</p>
+<p class="note">仅新增的逻辑回归按学习者做五折交叉拟合，底层 v2 已在原训练用户上拟合。探索过多种参数，本页保留五个代表方案。验证集在前期已使用，不能当作新的外部测试。</p>
+<footer><span>表中收益和退步组数按未舍入的概率计算</span><b>07 / 08</b></footer>
+</section>
+
+<section class="page" id="sources">
+<header><span><b>KT</b>数据来源与研究边界</span><span>实验记录</span></header>
+<h2>先冻结规则，再做独立复验</h2>
+<p class="lead">本轮按三个阶段推进。各来源均按学习者和课程重新初始化状态。相同数据库内的不同学科分别计分，抽样时保留同一学生的全部学科。</p>
+<div class="steps compact source">
+<div><b>原始两组</b><span><a href="https://github.com/CAHLR/pyBKT-examples/tree/master/data">pyBKT 样例</a>使用原有按人划分的训练、验证和测试集。训练集用于分析误差模式，验证集用于选参数。两组测试已在先前的模型比较中使用。</span></div>
+<div><b>首轮扩展</b><span><a href="https://github.com/pykt-team/pykt-toolkit/tree/main/data/assist2015">ASSISTments 2015</a> 按日志号排序，去除与旧 AS 编号相同的记录。<a href="https://github.com/jennyzhang0215/DKVMN/tree/master/data/STATICS">STATICS</a> 采用既有测试序列的顺序。两项都只保留二值反馈。</span></div>
+<div><b>首轮扩展</b><span><a href="https://github.com/alyssa-sha/FORGET-SE">FORGET-SE</a> 由 Alyssa Shuang Sha、Bernardo Pereira Nunes 与 Yige Chen 发布，遵循 <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>。仅用去标识化测验，剔除非二值成绩，时间相同的作答成批反馈。<a href="https://github.com/yangyangyang-ailab/SLP-dataset">SLP</a> 按八个学科分别处理单元测验，排除重复映射、缺失字段和部分得分，仅用于研究。</span></div>
+<div><b>纠偏后复核</b><span><a href="https://github.com/JonathanSilver/pyKT/tree/master/data/benchmarks/assistment_challenge/csv">ASSISTment Challenge</a> 与 STATICS 使用三行式匿名测试序列，无法恢复每次真实反馈时间。<a href="https://competitions.codalab.org/competitions/25449">Eedi 任务 3/4</a> 使用公开训练文件做外部顺序回放，未在其上拟合参数。完整学科标签列表作为单个知识点。</span></div>
+<div><b>最终复核</b><span><a href="https://github.com/riiid/ednet">EdNet-KT1</a> 由 Riiid 发布，遵循 <a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>。从<a href="https://huggingface.co/datasets/mgor/EDNet">公开镜像</a>第一分片去掉首尾两人，按学习者哈希取约十分之一。按题组反馈，排除重复题组记录、缺失答案和无标签题。该子样本不代表全部英语学习者。</span></div>
+</div>
+<h3>哪些结果可以解释为独立检验</h3>
+<p>首轮四个来源的结果促使我们增加纠偏判断。之后两个来源用于检验纠偏版，再观察到切换后的局部风险，增设第二条上限。只有 EdNet 在最终规则冻结后首次计分。七组合计用于描述本轮样本，不能作为七次独立的预注册检验。</p>
+<p>按来源隔离用户编号，无法确认不同来源间是否存在相同个体。置信区间固定已训练的模型和策略，不包含重新训练和选择规则的波动。每次成批反馈后使用固定顺序更新状态。</p>
+<h3>复现实验</h3>
+<div class="block"><p>项目根目录下的 <code>experiments/README.md</code> 说明下载、校验、运行与复核步骤。<code>risk.csv</code> 保存分组指标，<code>risk_windows.csv</code> 保存切换窗口，<code>risk_intervals.csv</code> 保存配对区间。<code>risk_matched*.csv</code> 保存同题配对结果，<code>risk_challengers.csv</code> 保存补充验证。</p>
+<p>独立程序从同一份原始数据和四个基础预测开始，另写选模与限幅计算，复核前缀上限、分组指标和抽样区间。附件仅含公开汇总和模拟序列。</p></div>
+<footer><span>KnowTrace · 供课程研究与复核使用</span><b>08 / 08</b></footer>
+</section>
+</main>
+<script>
+const run=/*DATA*/null
+const D=run.datasets, all=D.all_new
+const get=id=>document.getElementById(id)
+const count=n=>n.toLocaleString('en-US')
+const fx=(x,k=6)=>x==null?'—':x.toFixed(k)
+const sign=(x,k=6)=>(x>0?'+':'')+fx(x,k)
+const rate=(x,n)=>n?(x/n*100).toFixed(1)+'%':'—'
+const ci=(x,k=6)=>'['+sign(x[1],k)+', '+sign(x[2],k)+']'
+const names={all_new:'七组新增数据合计',ednet:'EdNet 英语子样本',new:'前六组合计',external:'首轮四组合计',holdout:'纠偏后两组合计',assist15:'ASSISTments 2015',statics:'STATICS',forget:'FORGET-SE',slp:'SLP 八科',challenge:'AS Challenge',eedi:'Eedi 分钟反馈',eedi_day:'Eedi 按天反馈',as:'原 AS 测试',ct:'原 CT 测试',slp_BIO:'SLP 生物',slp_CHEM:'SLP 化学',slp_CN:'SLP 语文',slp_ENG:'SLP 英语',slp_GEO:'SLP 地理',slp_HIST:'SLP 历史',slp_MATH:'SLP 数学',slp_PHY:'SLP 物理'}
+const sources=['assist15','statics','forget','slp','challenge','eedi','ednet']
+const models={v2:'校准融合 v2',fixed:'固定 BKT',pooled:'共享 BKT',history:'历史正确率',raw:'直接选第一名',old:'旧版选模',half:'简单混合',balanced:'宽松版',stable:'稳定性筛选',no_limit:'去掉限幅',direction:'仅全程上限',guard:'双上限版'}
+function table(id,labels,rows){
+ get(id).innerHTML='<thead><tr>'+labels.map(s=>'<th scope="col">'+s+'</th>').join('')+'</tr></thead><tbody>'+
+ rows.map(([style,name,...cells])=>'<tr class="'+style+'"><th scope="row">'+name+'</th>'+cells.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody>'
+}
+function panel(label,number,note,primary=false){
+ return '<div class="panel'+(primary?' primary':'')+'">'+label+'<b>'+number+'</b><small>'+note+'</small></div>'
+}
+function headline(){
+ const {guard:g,old:o,v2:v,direction:h}=all.models
+ const t=all.transition
+ get('headline').innerHTML=panel('相对固定 v2，误差上升的组数', count(o.worse)+' → '+count(g.worse),'减少 '+rate(o.worse-g.worse,o.worse)+'，占全部组合的比例从 '+rate(o.worse,all.courses)+' 降至 '+rate(g.worse,all.courses),true)+
+  panel('按作答加权的 Brier，越低越好',fx(o.brier)+' → '+fx(g.brier),'旧版选模与双上限版对比。固定 v2 为 '+fx(v.brier))
+ get('population').textContent='新增七组数据共 '+count(all.n)+' 次作答，按来源统计有 '+count(all.people)+' 个学习者标识、'+count(all.courses)+' 个学生与课程组合。同一学生的不同学科分开计分。下表每一行都使用全部组合。'
+ table('outcomes',['策略','发生调整','受益','持平','退步','退步 > 0.005'],[
+  ['','旧版选模',...['active','better','same','worse','over_005'].map(k=>count(o[k]))],
+  ['','仅全程上限',...['active','better','same','worse','over_005'].map(k=>count(h[k]))],
+  ['picked','双上限版',...['active','better','same','worse','over_005'].map(k=>count(g[k]))]
+ ])
+ const vals=[['转为受益',t.old_worse_now_better,'#08786a'],['回到持平',t.old_worse_now_same,'#86a8bb'],['退步缩小',t.old_worse_now_smaller,'#d89448'],['未缓解',t.old_worse_now_no_improvement,'#a4452a']]
+ get('transition').innerHTML='<div class="flow" aria-hidden="true">'+vals.map(([,n,c])=>'<i style="flex:'+n+';background:'+c+'"></i>').join('')+'</div><div class="legend">'+vals.map(([t,n,c])=>'<span style="--c:'+c+'">'+t+' '+count(n)+' 组</span>').join('')+'</div>'
+ get('movement').textContent='另有 '+count(t.newly_worse)+' 组原来未退步，新版中出现退步。与旧版直接配对比较，'+count(all.vs_old.better)+' 组改善，'+count(all.vs_old.worse)+' 组变差，其余持平。上限的参照始终是 v2，不能保证胜过旧版。'
+ get('cost').innerHTML='<p><strong>减少了明显退步，也放弃了部分收益。</strong>在实际改变过概率的组中，退步比例从 '+rate(o.worse,o.active)+' 降至 '+rate(g.worse,g.active)+'。两种策略触发的人群不同。新版受益组比旧版少 '+count(o.better-g.better)+' 组。所有组合的平均正向超额损失降低 '+rate(o.mean_positive_excess-g.mean_positive_excess,o.mean_positive_excess)+'。</p>'
+ get('headlineCI').textContent='新版相对旧版的 Brier 差为 '+sign(all.ci.brier_vs_old[0])+'，配对 95% 区间为 '+ci(all.ci.brier_vs_old)+'。相对固定 v2 的差为 '+sign(all.ci.brier_vs_v2[0])+'，区间为 '+ci(all.ci.brier_vs_v2)+'。预测改善幅度很小，主要收益在减少较大的损失。'
+}
+function demo(){
+ const n=Number(get('step').value),s=run.demo[n-1]
+ get('stepValue').textContent=n
+ get('trace').innerHTML=run.demo.map((d,i)=>'<b class="'+(d.limited?'cap':d.weight?'mix':'')+(n===i+1?' focus':'')+'">'+(i+1)+'</b>').join('')
+ let msg=s.reason==='warmup'?'处于预热期，继续使用 v2。':s.reason==='confirm'?'共享 BKT 首次领先，继续用 v2，等待第二次确认。':s.reason==='recent'?'共享 BKT 最近 5 次的误差更高，恢复使用 v2。':'共享 BKT 占 '+(s.weight*100).toFixed(1)+'%，'+(s.limited?'已按风险上限压低权重。':'两种预测各占一半。')
+ get('stepInfo').innerHTML='<strong>第 '+n+' 题　预计答对 '+(s.p*100).toFixed(2)+'%</strong>　'+msg+'<br><small>此前 '+(n-1)+' 次已完成。v2 预测 '+(100*s.v2).toFixed(2)+'%，共享 BKT 预测 '+(100*s.pooled).toFixed(2)+'%。</small>'
+}
+function metrics(){
+ const source=get('scope').value,d=D[source],m=d.models
+ get('metricScope').textContent=names[source]+' · '+count(d.n)+' 次'
+ table('metricTable',['模型或策略','Brier ↓','对数损失 ↓','AUC ↑','ECE ↓','退步组数'],Object.entries(models).map(([k,n])=>{
+  const a=m[k]
+  return [k==='guard'?'picked':k==='v2'?'sub':'', n,...['brier','logloss','auc','ece'].map(key=>fx(a[key])), k==='v2'?'基准':count(a.worse)]
+ }))
+ get('takeaway').innerHTML='<strong>加入切换后上限</strong>　按作答统计，Brier 从 '+fx(m.direction.brier,7)+' 变为 '+fx(m.guard.brier,7)+'。每组权重相等时，旧版为 '+fx(m.old.macro_brier)+'，新版为 '+fx(m.guard.macro_brier)+'。涉及 '+count(m.guard.changes)+' 次概率调整，'+count(d.clipped)+' 次触发限幅。'
+}
+function datasets(){
+ const list=['as','ct',...sources,'all_new']
+ table('dataRows',['数据来源','组数','作答数','固定 v2','旧版','新版','退步组数'],list.map(k=>{
+  const d=D[k],m=d.models
+  return [k==='all_new'?'picked':k==='ednet'?'sub':'', k==='all_new'?'新增合计':k==='assist15'?'AS 2015':names[k],count(d.courses),count(d.n),fx(m.v2.brier),fx(m.old.brier),fx(m.guard.brier),count(m.old.worse)+' → '+count(m.guard.worse)]
+ }))
+ const entries=[...sources,'all_new']
+ const pos=x=>321+x*1e6*1.46
+ const svg=get('forest'),h=entries.length*23+32
+ svg.setAttribute('viewBox','0 0 680 '+h)
+ let result='<g font-size="12" fill="#38586b">'
+ for(const t of [-100,-50,0,50,100]){
+  const x=pos(t/1e6)
+  result+='<line x1="'+x+'" x2="'+x+'" y1="2" y2="'+(h-22)+'" stroke="'+(t===0?'#5c7282':'#d3e1e5')+'" stroke-dasharray="'+(t===0?'4 3':'0')+'"/><text x="'+x+'" y="'+(h-6)+'" text-anchor="middle">'+(t>0?'+':'')+t+'</text>'
+ }
+ entries.forEach((k,i)=>{
+  const [d,l,r]=D[k].ci.brier_vs_v2, y=i*23+15
+  const ink=r<0?'#007569':l>0?'#a64a26':'#536d86'
+  const label=k==='all_new'?'新增合计':k==='assist15'?'AS 2015':names[k]
+  result+='<text x="1" y="'+(y+4)+'">'+label+'</text><line x1="'+pos(l)+'" x2="'+pos(r)+'" y1="'+y+'" y2="'+y+'" stroke="'+ink+'" stroke-width="2.6" stroke-linecap="round"/><circle cx="'+pos(d)+'" cy="'+y+'" r="4.4" fill="'+ink+'"/><text x="676" y="'+(y+4)+'" text-anchor="end" fill="'+ink+'">'+sign(d*1e6,1)+'　['+sign(l*1e6,1)+', '+sign(r*1e6,1)+']</text>'
+ })
+ svg.innerHTML=result+'</g>'
+ get('sourcesTake').innerHTML='<p><strong>最后加入的 EdNet 英语子样本</strong>　相对固定 v2，Brier 差为 '+sign(D.ednet.ci.brier_vs_v2[0])+'。AS 2015 和 FORGET-SE 的点估计略逊于 v2，两个区间都跨零。七个来源的新版 Brier 均低于旧版。</p>'
+ get('oldData').textContent='原两组测试中，退步组合共从 124 组降至 82 组。新版的 Brier 低于固定 v2，但两组都高于旧版。这里只把它们作为历史对照。'
+}
+function windows(){
+ const key=get('which').value,d=D[key],w=d.windows
+ get('windowScope').textContent=names[key]
+ const methods=['v2','old','direction','guard']
+ const slices=[['guard_first','首次调整批'],['guard_first5','首批至第五批'],['guard_remaining','首次调整至结束']]
+ const timings=slices.filter(([k])=>w[k]).map(([k,n])=>[k==='guard_remaining'?'picked':'',n,count(w[k].n),...methods.map(m=>fx(w[k][m].brier))])
+ table('timing',['窗口','作答数','固定 v2','旧版','仅全程上限','双上限版'],timings.length?timings:[['','没有实际调整','0','—','—','—','—']])
+ const z=w.guard_remaining
+ get('tail').innerHTML=z?
+  panel('切换后平均误差增加超过 0.005',count(z.direction.over_005)+' → '+count(z.guard.over_005)+' 组','仅全程上限与双上限版比较。相同的 '+count(z.courses)+' 组。',true)+
+  panel('切换后最大平均额外误差',fx(z.direction.worst_excess,5)+' → '+fx(z.guard.worst_excess,5),'对应完整后续记录，基准为同一批作答的 v2。'):''
+ get('windowCaution').textContent=z?'这 '+count(z.courses)+' 组中，双上限版有 '+count(z.guard.worse)+' 组在首次调整后仍落后于 v2。前五批内，旧版退步 '+count(w.guard_first5.old.worse)+' 组，新版退步 '+count(w.guard_first5.guard.worse)+' 组。限制幅度不一定减少每个时间段内的退步人数。':'这里没有新版切换的样本，无法比较切换后误差。'
+ const bins=[['1_3','1 至 3 次'],['4_10','4 至 10 次'],['11_30','11 至 30 次'],['31_plus','31 次以上']]
+ table('exposure',['旧版调整次数','组数','旧版退步','新版退步','旧版受益','新版受益'],bins.map(([k,n])=>{
+  const c=w['old_count_'+k]
+  return c?['',n,count(c.courses),count(c.old.worse),count(c.guard.worse),count(c.old.better),count(c.guard.better)]:['',n,'0','—','—','—','—']
+ }))
+ const delta=D.eedi_day.ci.brier_vs_v2
+ table('latency',['反馈单位','反馈批数','固定 v2','旧版','双上限版','新版退步组数'],['eedi','eedi_day'].map(k=>{
+  const d=D[k],m=d.models
+  return ['',k==='eedi'?'分钟':'天',count(d.batches),fx(m.v2.brier),fx(m.old.brier),fx(m.guard.brier),count(m.guard.worse)]
+ }))
+ get('delayTake').textContent='按天反馈时，新版相对固定 v2 的 Brier 差为 '+sign(delta[0])+'，95% 区间为 '+ci(delta)+'。整体误差上升，仍保留小幅相对优势。'
+}
+function matched(){
+ const key=get('matchSelect').value, d=run.audit.pairs[key], a=d.all, s=d.shared, u=d.skipped.old, x=d.same_items
+ get('pairScope').textContent=names[key]+' · '+count(a.guard.courses)+' 组'
+ get('cohorts').innerHTML=panel('新版不再调整的 '+count(u.courses)+' 组',count(u.worse)+' 组回到持平','这些组中，另有 '+count(u.better)+' 组原先受益。新版对该人群全程保留 v2。',true)+
+   panel('两版都调整的 '+count(s.guard.courses)+' 组',count(s.old.worse)+' → '+count(s.guard.worse)+' 组退步','对照这些组的全部 '+count(s.guard.n)+' 道题，包含未调整的题。')
+ const stages={old:'旧版选模',retained:'仅保留同组',gate:'再固定题目',no_limit:'各半混合',direction:'加全程上限',guard:'加双重上限'}
+ table('funnel',['对照步骤','调整题数','按题 Brier','受益组','退步组','退步 > 0.005'],Object.entries(stages).map(([k,label])=>{
+   const m=a[k]
+   return [k==='guard'?'picked':k==='gate'?'sub':'',label,count(m.changes),fx(m.brier),count(m.better),count(m.worse),count(m.over_005)]
+ }))
+ get('itemHeading').textContent='只看新版实际调整的 '+count(x.guard.n)+' 道题'
+ table('itemCompare',['方法','按题 Brier','按组 Brier','退步组','退步 > 0.005'],['v2','old','no_limit','direction','guard'].map(k=>{
+   const m=x[k]
+   return [k==='guard'?'picked':k==='v2'?'sub':'',k==='no_limit'?'各半混合':models[k],fx(m.brier),fx(m.macro_brier),k==='v2'?'基准':count(m.worse),k==='v2'?'—':count(m.over_005)]
+ }))
+ const estimates=run.audit.intervals[key]?.same_items
+ const summary=r=>sign(r.difference)+'，95% 区间 '+ci([r.difference,r.low,r.high])
+ get('pairedCI').textContent=estimates?'按题计算，新版减旧版的 Brier 差为 '+summary(estimates.brier_vs_old)+'。区间按学习者配对重采样。':'同题样本仅涉及一名学习者，无法计算按学习者抽样的区间。'
+ const micro=estimates?summary(estimates.brier_vs_v2):sign(x.guard.brier-x.v2.brier)
+ const macro=estimates?summary(estimates.macro_vs_v2):sign(x.guard.macro_brier-x.v2.macro_brier)
+ get('pairedTake').innerHTML='<strong>相对固定 v2</strong>　按题 Brier 差为 '+micro+'。按组差为 '+macro+'。'+(key==='all_new'?'两种口径的方向相反。只看调整题，新版多了 39 组退步，但退步超过 0.005 的组数减少了 1,963 组。':'')
+}
+function pilots(){
+ const part=get('splitSelect').value,d=run.audit.trials[part],g=d.guard
+ const names={guard:'当前双上限版',loss_response:'退步后收紧',stronger_confidence:'限制过度自信',preserve_surplus:'保留部分收益',smaller_weight:'领先时降权',context_adjusted:'结合近期特征'}
+ get('trialScope').textContent=(part==='valid'?'验证集':'训练集')+' · '+count(g.courses)+' 人 · '+count(g.n)+' 次'
+ table('alternativeTable',['方案','按题收益','按组收益','受益组','退步组','退步 > 0.0001'],Object.entries(names).map(([k,label])=>{
+   const x=d[k]
+   return [k==='guard'?'picked':k==='context_adjusted'?'sub':'',label,fx(x.micro_gain),fx(x.macro_gain),count(x.better),count(x.worse),count(x.worse_0001)]
+ }))
+ const c=d.context_adjusted
+ get('altTake').innerHTML='<strong>结合近期特征</strong>　相对当前策略，受益组由 '+count(g.better)+' 变为 '+count(c.better)+'，退步组由 '+count(g.worse)+' 变为 '+count(c.worse)+'。AS 与 CT 上相对 v2 的按题收益分别为 '+fx(c.as_gain)+' 和 '+fx(c.ct_gain)+'。'
+}
+for(const id of ['scope','which','matchSelect']){
+ const select=get(id)
+ for(const [k,name] of Object.entries(names))select.add(new Option(name,k))
+ select.addEventListener('change',id==='scope'?metrics:id==='matchSelect'?matched:windows)
+}
+get('step').addEventListener('input',demo)
+get('revert').onclick=()=>{get('step').value=18;demo()}
+table('limits',['切换后上限','验证退步','验证受益','切换后退步 > 0.005','两组平均收益'],run.limits.map(r=>[r.post_limit==='0.005'?'picked':'',r.post_limit||'不额外限制',r.worse,r.better,r.post_over_005,fx(+r.mean_gain)]))
+get('splitSelect').addEventListener('change',pilots)
+headline();demo();metrics();datasets();windows();matched();pilots()
+let state
+function setState([scope,which,step,matchSelect,splitSelect]){
+ get('scope').value=scope;get('which').value=which;get('step').value=step
+ get("matchSelect").value=matchSelect; get("splitSelect").value=splitSelect
+ demo();metrics();windows();matched();pilots()
+}
+window.addEventListener('beforeprint',()=>{
+ state??=[get('scope').value,get('which').value,get('step').value,get('matchSelect').value,get('splitSelect').value]
+ setState(['all_new','all_new','17','all_new','valid'])
+})
+window.addEventListener('afterprint',()=>{if(state)setState(state);state=null})
+</script>
+</body></html>

@@ -16,7 +16,8 @@ from pydantic import BaseModel
 
 from .ai import AIServiceError, AIConfigError
 from .db import transaction
-from .quiz_api import BLIND_REASON, USER_ID
+from .profiles import ProfileId
+from .quiz_api import BLIND_REASON
 
 
 class ShortAnswerReview(BaseModel):
@@ -28,7 +29,7 @@ class ShortAnswerReview(BaseModel):
 def register_short_answer_review(app: FastAPI, database: Path,
                                  resolve_provider: Callable) -> None:
     @app.post("/api/quiz-items/{quiz_item_id}/short-answer-review")
-    def review_short_answer(quiz_item_id: str, payload: ShortAnswerReview):
+    def review_short_answer(quiz_item_id: str, payload: ShortAnswerReview, user_id: ProfileId):
         with transaction(database) as db:
             row = db.execute("""SELECT i.id,i.selection_reason,s.status AS session_status,
                 s.user_id,v.question_type,v.stem,v.correct_answer_json,v.explanation,
@@ -38,7 +39,7 @@ def register_short_answer_review(app: FastAPI, database: Path,
                 LEFT JOIN answer_records a ON a.quiz_item_id=i.id
                 LEFT JOIN short_answer_evaluations e ON e.quiz_item_id=i.id
                 WHERE i.id=?""",(quiz_item_id,)).fetchone()
-            if row is None or row["user_id"] != USER_ID:
+            if row is None or row["user_id"] != user_id:
                 raise HTTPException(404,"Quiz item not found")
             if row["question_type"] != "short_answer":
                 raise HTTPException(422,"Only short answer questions support self/AI review")
@@ -101,7 +102,7 @@ def register_short_answer_review(app: FastAPI, database: Path,
             active = db.execute("""SELECT a.id,s.status,i.selection_reason
                 FROM quiz_items i JOIN quiz_sessions s ON s.id=i.session_id
                 JOIN answer_records a ON a.quiz_item_id=i.id
-                WHERE i.id=? AND s.user_id=?""",(quiz_item_id,USER_ID)).fetchone()
+                WHERE i.id=? AND s.user_id=?""",(quiz_item_id,user_id)).fetchone()
             if not active or (active["selection_reason"] == BLIND_REASON and active["status"] != "completed"):
                 raise HTTPException(409,"Trial state changed during evaluation")
             if db.execute("SELECT 1 FROM short_answer_evaluations WHERE quiz_item_id=?",(quiz_item_id,)).fetchone():

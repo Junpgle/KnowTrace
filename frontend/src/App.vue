@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   Activity, AlertCircle, ArrowRight, Award, BookOpen, Check,
   CheckCircle2, ChevronDown, ChevronRight, CircleHelp, ClipboardList,
@@ -9,6 +9,15 @@ import {
 } from '@lucide/vue'
 const CourseContentHub = defineAsyncComponent(() => import('./components/CourseContentHub.vue'))
 const KnowledgeGalaxy = defineAsyncComponent(() => import('./components/KnowledgeGalaxy.vue'))
+import { experimentalPercent } from './learningLabels'
+import PredictionAudit from './components/PredictionAudit.vue'
+import LearningBrief from './components/LearningBrief.vue'
+import LearningInsights from './components/LearningInsights.vue'
+import StudySource from './components/StudySource.vue'
+import QuestionTutor from './components/QuestionTutor.vue'
+import ProfilePicker from './components/ProfilePicker.vue'
+import { activeProfileId, scopedKey, type Profile, type ReviewTopic, type PracticeStep } from './api'
+import { explanation, forecastLabel, livePolicy } from './forecast'
 import AITaskCenter from './components/AITaskCenter.vue'
 const AISettings = defineAsyncComponent(() => import('./components/AISettings.vue'))
 import { api, ApiError, type AnswerFeedback, type Course, type KnowledgeReport,
@@ -31,10 +40,23 @@ const submitting = ref(false)
 const connected = ref(false)
 const banner = ref('')
 const courses = ref<Course[]>([])
+const profiles = ref<Profile[]>([])
+const profilePicker = ref<InstanceType<typeof ProfilePicker>>()
+const learnerName = computed(() => profiles.value.find(p => p.id === activeProfileId)?.name ?? '未选择档案')
+const profileBusy = computed(() => loading.value || submitting.value || starting.value ||
+  refreshing.value || creatingCourse.value || grading.value || !!pendingRequest.value)
+const selectedCourseKey = scopedKey('selected-course')
 const courseId = ref('')
 const questions = ref<QuestionSummary[]>([])
 const knowledgePoints = ref<KnowledgePoint[]>([])
 const report = ref<LearningReport | null>(null)
+const audiences = {full: '个人详情', teacher:'教师版', family:'家长版'} as const
+const audience = ref<keyof typeof audiences>('full')
+function toPrediction() {
+  const target = document.getElementById('prediction')
+  target?.focus({preventScroll:true})
+  target?.scrollIntoView({block:'start'})
+}
 const quiz = ref<QuizSession | null>(null)
 const count = ref(1)
 const quizMode = ref<'normal' | 'adaptive' | 'blind'>('normal')
@@ -54,9 +76,20 @@ const questionTypeFilterKey = computed(() => quizQuestionTypes.value.join(','))
 const quality = ref<QuestionQuality | null>(null)
 const index = ref(0)
 const selected = ref<Choice>(null)
-const questionStarted = ref(Date.now())
+// Count only time spent on the visible question. Revisiting an unanswered
+// item during this page lifetime resumes its timer instead of resetting it.
+const elapsedByItem = new Map<string, number>()
+let running: {id: string; since: number} | undefined
+function syncTimer() {
+  const now = performance.now()
+  if (running) elapsedByItem.set(running.id, (elapsedByItem.get(running.id) ?? 0) + now - running.since)
+  const item = currentItem.value
+  running = item && !item.answered && view.value === 'practice' && !document.hidden && !submitting.value
+    ? {id: item.quiz_item_id, since: now} : undefined
+}
+onMounted(() => document.addEventListener('visibilitychange', syncTimer))
+onUnmounted(() => document.removeEventListener('visibilitychange', syncTimer))
 const pendingRequest = ref<{ itemId: string, key: string, response: string | boolean | string[], elapsedMs: number } | null>(null)
-const latestMastery = ref<{ itemId: string, before: number, after: number } | null>(null)
 const grading = ref(false)
 const gradingProvider = ref<'default'|'ollama'|'mimo'>('default')
 const gradingNotice = ref('')
@@ -71,6 +104,8 @@ const pendingCount = computed(() => questions.value.filter(q => q.review_status 
 const maxCount = computed(() => Math.min(20, quizAvailable.value ?? 0))
 const countOptions = computed(() => Array.from({ length: maxCount.value }, (_, i) => i + 1))
 const currentItem = computed<QuizItem | null>(() => quiz.value?.items[index.value] ?? null)
+watch([currentItem, view, submitting], syncTimer)
+watch(() => quiz.value?.id, () => { running = undefined; elapsedByItem.clear() }, {flush:'sync'})
 const currentResult = computed<QuizAnswerResult | undefined>(() => currentItem.value?.result)
 const currentOptions = computed(() => {
   if (!currentItem.value) return [] as { key: string | boolean, label: string, text: string }[]
@@ -94,7 +129,7 @@ const bktExperimentalMean = computed<number | null>(() => {
 })
 const sortedKnowledge = computed(() => [...(report.value?.knowledge_points ?? [])].sort((a, b) => {
   if (Boolean(a.observations) !== Boolean(b.observations)) return a.observations ? -1 : 1
-  return (a.p_mastery ?? 1) - (b.p_mastery ?? 1)
+  return (a.display_mastery ?? 1) - (b.display_mastery ?? 1)
 }))
 const viewTitle = computed(() => ({ overview: '学习总览', practice: '专项练习', report: '学习分析', content: '课程内容', galaxy: '知识图谱', settings: '模型设置' })[view.value])
 const isComplete = computed(() => quiz.value?.status === 'completed')
@@ -119,7 +154,7 @@ function masteryLabel(point: KnowledgeReport): string {
 function showError(error: unknown) {
   banner.value = error instanceof Error ? error.message : '操作失败，请稍后再试。'
 }
-function sessionKey(id: string) { return 'knowtrace:last-session:' + id }
+function sessionKey(id: string) { return scopedKey('last-session:' + id) }
 
 let availabilityRequestVersion = 0
 async function loadQuizAvailability() {
@@ -166,7 +201,6 @@ function chooseIndex(value: number) {
   index.value = value
   selected.value = null
   pendingRequest.value = null
-  questionStarted.value = Date.now()
   gradingNotice.value = ''
   banner.value = ''
 }
@@ -204,7 +238,7 @@ async function createCourse() {
     newCourseDescription.value = ''
     showCourseForm.value = false
     courseId.value = course.id
-    localStorage.setItem('knowtrace:selected-course',course.id)
+    localStorage.setItem(selectedCourseKey,course.id)
     if (courses.value.length === 1) await loadCourseData(course.id)
     await nextTick() // Allow the course-switch watcher to run before choosing the library.
     openContentSection('materials')
@@ -216,11 +250,13 @@ let requestVersion = 0
 async function loadCourseData(id: string) {
   const version = ++requestVersion
   loading.value = true
+  pendingRequest.value = null
   quiz.value = null
-  latestMastery.value = null
   questions.value = []
   knowledgePoints.value = []
   report.value = null
+  revealExperimentalBkt.value = false
+  audience.value = 'full'
   quality.value = null
   banner.value = ''
   try {
@@ -245,7 +281,11 @@ async function loadCourseData(id: string) {
           quiz.value = restored
           if (restored.status === 'active') { firstUnanswered(); view.value = 'practice' }
         } else localStorage.removeItem(sessionKey(id))
-      } catch { localStorage.removeItem(sessionKey(id)) }
+      } catch (error) {
+        if (version !== requestVersion) return
+        if (error instanceof ApiError && error.status === 404) localStorage.removeItem(sessionKey(id))
+        else showError(error)
+      }
     }
   } finally {
     if (version === requestVersion) loading.value = false
@@ -254,9 +294,18 @@ async function loadCourseData(id: string) {
 async function initialize() {
   loading.value = true
   try {
+    profiles.value = await api.profiles()
+    if (!profiles.value.some(p => p.id === activeProfileId)) {
+      loading.value = false
+      connected.value = true
+      banner.value = '当前档案不在这个资料库中，请切换学习档案。'
+      await nextTick()
+      void profilePicker.value?.open()
+      return
+    }
     courses.value = await api.courses()
     connected.value = true
-    const saved = localStorage.getItem('knowtrace:selected-course')
+    const saved = localStorage.getItem(selectedCourseKey)
     courseId.value = courses.value.find(c => c.id === saved)?.id ?? courses.value[0]?.id ?? ''
     if (courseId.value) await loadCourseData(courseId.value)
     else loading.value = false
@@ -268,39 +317,70 @@ async function initialize() {
 }
 watch(courseId, (value, oldValue) => {
   if (!value || !oldValue || value === oldValue) return
-  localStorage.setItem('knowtrace:selected-course', value)
+  localStorage.setItem(selectedCourseKey, value)
   view.value = 'overview'
   contentSection.value = 'materials'
   void loadCourseData(value)
 })
 async function refresh() {
-  if (!courseId.value || refreshing.value) return
+  if (!courseId.value || refreshing.value || submitting.value) return
+  const current = requestVersion
+  const active = quiz.value?.id
   refreshing.value = true
   try {
     const [q, r, k, qualityResult] = await Promise.all([api.questions(courseId.value),
       api.report(courseId.value), api.knowledgePoints(courseId.value),
       api.questionQuality(courseId.value)])
+    if (current !== requestVersion) return
     questions.value = q
-    report.value = r
+    if (r.answered >= (report.value?.answered ?? 0)) report.value = r
     knowledgePoints.value = k
     quality.value = qualityResult
-    if (quiz.value) {
-      quiz.value = await api.quiz(quiz.value.id)
-      if (quiz.value.status === 'active') firstUnanswered()
+    if (active && quiz.value?.id === active && !submitting.value) {
+      const updated = await api.quiz(active)
+      if (current !== requestVersion || quiz.value?.id !== active || submitting.value) return
+      if (updated.answered >= quiz.value.answered) {
+        const progressed = updated.answered > quiz.value.answered
+        quiz.value = updated
+        if (progressed && updated.status === 'active') firstUnanswered()
+      }
     }
     banner.value = ''
   } catch (error) { showError(error) }
   finally { refreshing.value = false }
 }
+const review = computed(() => report.value?.insights?.review)
+const diagnosticCount = computed(() => report.value?.insights?.coverage.eligible ?? 0)
+function practiceStep(step: PracticeStep) {
+  return startGuided(Math.min(5,step.available), step.id)
+}
+function startReview(topic?: ReviewTopic) {
+  return startGuided(Math.min(5,topic?.count ?? review.value?.available ?? 0),topic?.id,true)
+}
+async function startGuided(amount: number, focusId?: string, reviewOnly = false) {
+  if (starting.value || quiz.value?.status === 'active' || !amount || !courseId.value) return
+  const course = courseId.value
+  starting.value = true
+  try {
+    const session = await api.startQuiz(course, amount, reviewOnly ? 'normal' : 'adaptive', {focusId, reviewOnly})
+    localStorage.setItem(sessionKey(course), session.id)
+    if (course !== courseId.value) return
+    quiz.value = session
+    navigate('practice')
+  } catch (error) { showError(error) }
+  finally { starting.value = false }
+}
 async function startQuiz() {
   if (!courseId.value || maxCount.value < 1 || starting.value) return
   starting.value = true
   banner.value = ''
+  const course = courseId.value
   try {
-    quiz.value = await api.startQuiz(courseId.value, Math.min(count.value, maxCount.value),
+    const created = await api.startQuiz(course, Math.min(count.value, maxCount.value),
       quizMode.value, { questionTypes: quizQuestionTypes.value, unansweredOnly: quizUnansweredOnly.value })
-    localStorage.setItem(sessionKey(courseId.value), quiz.value.id)
-    latestMastery.value = null
+    localStorage.setItem(sessionKey(course), created.id)
+    if (course !== courseId.value) return
+    quiz.value = created
     chooseIndex(0)
   } catch (error) {
     if (error instanceof ApiError && error.status === 409)
@@ -335,6 +415,7 @@ async function evaluateShortAnswer(mode: 'self'|'ai', verdict?: 'learned'|'not_l
     const evaluation = await api.evaluateShortAnswer(item.quiz_item_id, mode,
       mode === 'self' ? { verdict } : { provider: gradingProvider.value })
     item.evaluation = evaluation
+    if (currentItem.value?.quiz_item_id !== item.quiz_item_id) return
     gradingNotice.value = mode === 'ai'
       ? 'AI 评阅完成；判断仅供复习参考，不更新 BKT。'
       : '自评已保存；不会被计入客观题正确率。'
@@ -350,11 +431,8 @@ function applyAnswer(itemId: string, answer: AnswerFeedback, elapsedMs: number) 
   if (!answer.deferred && answer.is_correct !== undefined && answer.correct_answer !== undefined) {
     item.result = { answer_id: answer.answer_id, response: answer.response, is_correct: answer.is_correct,
       correct_answer: answer.correct_answer, explanation: answer.explanation ?? null,
-      answered_at: answer.answered_at, elapsed_ms: elapsedMs }
+      forecast: answer.forecast, answered_at: answer.answered_at, elapsed_ms: elapsedMs, mastery: answer.mastery ?? undefined }
   }
-  latestMastery.value = answer.mastery
-    ? { itemId, before: answer.mastery.before, after: answer.mastery.after }
-    : null
   quiz.value.answered += 1
   if (answer.is_correct && quiz.value.correct !== null) quiz.value.correct += 1
   if (quiz.value.answered === quiz.value.total) quiz.value.status = 'completed'
@@ -362,41 +440,60 @@ function applyAnswer(itemId: string, answer: AnswerFeedback, elapsedMs: number) 
 async function submit() {
   const item = currentItem.value
   if (!item || item.answered || selected.value === null || submitting.value) return
+  const session = quiz.value?.id
+  const course = courseId.value
+  if (!session) return
   submitting.value = true
+  syncTimer()
   banner.value = ''
   const pending = pendingRequest.value && pendingRequest.value.itemId === item.quiz_item_id ? pendingRequest.value : {
     itemId: item.quiz_item_id, key: crypto.randomUUID(), response: selected.value,
-    elapsedMs: Math.min(86_400_000, Math.max(0, Date.now() - questionStarted.value)),
+    elapsedMs: Math.min(86_400_000, Math.round(elapsedByItem.get(item.quiz_item_id) ?? 0)),
   }
   pendingRequest.value = pending
   try {
     const answer = await api.answer(item.quiz_item_id, {
       client_request_id: pending.key, response: pending.response, elapsed_ms: pending.elapsedMs,
     })
+    if (quiz.value?.id !== session) return
     applyAnswer(item.quiz_item_id, answer, pending.elapsedMs)
     pendingRequest.value = null
-    if (quiz.value) {
-      try { quiz.value = await api.quiz(quiz.value.id) } catch { /* result already shown */ }
-    }
-    if (courseId.value) {
-      try { report.value = await api.report(courseId.value) } catch { /* refresh later */ }
-    }
+    try {
+      const updated = await api.quiz(session)
+      if (quiz.value?.id === session) quiz.value = updated
+    } catch { /* nextQuestion retries if a dynamic item is missing */ }
   } catch (error) {
     // A timeout can happen after the backend committed the answer.
     try {
-      if (quiz.value) {
-        quiz.value = await api.quiz(quiz.value.id)
-        if (quiz.value.items.some(x => x.quiz_item_id === item.quiz_item_id && x.answered)) {
-          pendingRequest.value = null
-          return
-        }
+      const updated = await api.quiz(session)
+      if (quiz.value?.id !== session) return
+      if (!updated.items.some(x => x.quiz_item_id === item.quiz_item_id && x.answered)) {
+        showError(error)
+        return
       }
-    } catch { /* retry with the original idempotency key */ }
-    showError(error)
+      quiz.value = updated
+      pendingRequest.value = null
+    } catch { showError(error); return }
   } finally { submitting.value = false }
+  if (courseId.value === course) {
+    try {
+      const updated = await api.report(course)
+      if (courseId.value === course && quiz.value?.id === session &&
+          updated.answered >= (report.value?.answered ?? 0)) report.value = updated
+    } catch { /* the report can be refreshed separately */ }
+  }
 }
-function nextQuestion() {
+async function nextQuestion() {
   if (!quiz.value) return
+  if (submitting.value) return
+  if (!isComplete.value && quiz.value.items.every(i => i.answered)) {
+    try {
+      const updated = await api.quiz(quiz.value.id)
+      if (quiz.value?.id !== updated.id) return
+      quiz.value = updated
+    }
+    catch (error) { showError(error); return }
+  }
   if (quiz.value.blind_pending && isComplete.value) {
     // Keep the whole corrected trial available for review after submission.
     chooseIndex(index.value + 1 < quiz.value.items.length ? index.value + 1 : 0)
@@ -447,9 +544,9 @@ onMounted(() => { void initialize() })
       <div class="course-selector">
         <div class="course-selector-icon"><GraduationCap :size="21" /></div>
         <div class="course-selector-body"><span>当前课程</span>
-          <select v-model="courseId" aria-label="切换当前课程" :disabled="!courses.length">
+          <select v-model="courseId" aria-label="切换当前课程" :disabled="!courses.length || submitting || starting || refreshing">
             <option v-if="!courses.length" value="">暂无课程</option>
-            <option v-for="course in courses" :key="course.id" :value="course.id">{{ course.title }}</option>
+            <option v-for="course in courses" :key="course.id" :value="course.id">{{course.title.replace('模拟演示 · ', '')}}</option>
           </select>
         </div>
         <ChevronDown :size="16" class="course-chevron" />
@@ -458,7 +555,11 @@ onMounted(() => { void initialize() })
       <button type="button" class="sidebar-add-course" @click="navigate('settings')"><Settings :size="15"/> AI 模型设置</button>
       <div class="sidebar-spacer"></div>
       <div class="sidebar-motto"><Sparkles :size="18" /><p>不只是答对题目，<br />更要看见每一次进步。</p></div>
-      <div class="sidebar-footer"><div class="avatar">学</div><div><strong>个人学习空间</strong><span>本地 · 单用户模式</span></div><span class="online-mini"></span></div>
+      <button type="button" class="sidebar-footer profile-link" :disabled="profileBusy" @click="profilePicker?.open()">
+        <div class="avatar">{{ Array.from(learnerName)[0] }}</div>
+        <div><strong>{{learnerName}}</strong><span>切换或新建学习档案</span></div>
+        <ChevronRight :size="16"/>
+      </button>
     </aside>
 
     <div class="workspace">
@@ -471,7 +572,7 @@ onMounted(() => { void initialize() })
           <span class="connection-status" :class="{ offline: !connected }"><span class="status-dot"></span>{{ connected ? '本地服务已连接' : '等待连接' }}</span>
           <AITaskCenter />
           <button class="icon-button refresh-button" aria-label="刷新数据" title="刷新数据" :disabled="refreshing || !courseId" @click="refresh"><RefreshCw :size="18" :class="{ spinning: refreshing }" /></button>
-          <div class="topbar-avatar">学</div>
+          <ProfilePicker ref="profilePicker" :profiles="profiles" :busy="profileBusy"/>
         </div>
       </header>
       <main class="page-content" :class="{ 'page-content-galaxy': view === 'galaxy' }">
@@ -486,22 +587,43 @@ onMounted(() => { void initialize() })
 
         <template v-else>
           <div v-if="view === 'overview'" class="view-stack">
-            <div class="section-heading"><div><p class="eyebrow">YOUR LEARNING SPACE</p><h1>学习总览<span class="heading-dot">.</span></h1><p class="section-description">欢迎回来，继续积累属于你的知识轨迹。</p></div><div class="heading-aside"><span class="small-label">当前学科</span><strong>{{ currentCourse?.title }}</strong></div></div>
+            <div class="section-heading"><div><p class="eyebrow">YOUR LEARNING SPACE</p><h1>学习总览<span class="heading-dot">.</span></h1><p class="section-description">{{learnerName}}，{{ report?.answered ? "接着上次的学习记录继续练习。" : "完成一次诊断，了解接下来该练什么。" }}</p></div><div class="heading-aside"><span class="small-label">当前学科</span><strong>{{ currentCourse?.title }}</strong></div></div>
             <section class="hero">
               <div class="hero-content">
-                <div class="hero-kicker"><Sparkles :size="15" /> 智能评测 · 让进步可见</div>
-                <h2>每一次练习，<br /><span>都让知识更清晰。</span></h2>
-                <p>从真实课件出发，用每一道题发现薄弱点，让学习不再凭感觉。</p>
-                <div class="hero-actions"><button class="button button-light" @click="openContentSection('materials')"><Upload :size="18" /> 导入课件资料</button><button class="hero-secondary" @click="navigate('practice')">开始练习 <ChevronRight :size="18" /></button></div>
+                <div class="hero-kicker"><Sparkles :size="15" /> 本次学习建议</div>
+                <template v-if="quiz?.status === 'active'">
+                  <h2>接着练习，<br/><span>还剩 {{quiz.total - quiz.answered}} 题</span></h2>
+                  <p>这轮已完成 {{quiz.answered}} / {{quiz.total}} 题，已提交的答案自动保存。</p>
+                </template>
+                <template v-else-if="review?.available">
+                  <h2>先回顾 <span>{{review.available}} 道错题</span></h2>
+                  <p>上次答错的题目涉及 {{review.topics.length}} 个知识点，先练「{{review.topics[0]?.name}}」。反复答错的题优先。</p>
+                </template>
+                <template v-else-if="diagnosticCount">
+                  <h2>{{report?.answered ? '换几道题，' : '做一次短测，'}}<br/><span>{{report?.answered ? '检验知识应用' : '找到学习起点'}}</span></h2>
+                  <p>从 {{diagnosticCount}} 道已审核诊断题中选题，根据每次回答调整下一题的难度。</p>
+                </template>
+                <template v-else>
+                  <h2>从课程资料，<br/><span>走到第一次练习</span></h2>
+                  <p>{{approvedCount ? '现在可以进行普通练习。增加已审核的单知识点题，可开启自适应诊断。' : '导入课件，审核提取的知识点与题目，再开始练习。'}}</p>
+                </template>
+                <div class="hero-actions">
+                  <button v-if="quiz?.status === 'active'" class="button button-light" @click="navigate('practice')"><Play :size="17"/>继续本轮</button>
+                  <button v-else-if="review?.available" class="button button-light" :disabled="starting" @click="startReview()"><RotateCcw :size="17"/>复练 {{Math.min(5,review.available)}} 道错题</button>
+                  <button v-else-if="diagnosticCount" class="button button-light" :disabled="starting" @click="startGuided(Math.min(5,diagnosticCount))"><Play :size="17"/>自适应诊断 {{Math.min(5,diagnosticCount)}} 题</button>
+                  <button v-else-if="approvedCount" class="button button-light" @click="openQuizSettings();navigate('practice')">开始练习</button>
+                  <button v-else class="button button-light" @click="openContentSection('materials')"><Upload :size="18"/>导入课件资料</button>
+                  <button class="hero-secondary" @click="navigate('report')">查看学习报告 <ChevronRight :size="17" /></button>
+                </div>
               </div>
               <div class="hero-art" aria-hidden="true">
                 <div class="orbit orbit-1"></div><div class="orbit orbit-2"></div>
-                <div class="hero-note note-a"><span class="note-dot teal"></span>学习进度 <span>持续记录</span></div>
+                <div class="hero-note note-a"><span class="note-dot teal"></span>练习 <span>{{report?.insights?.behavior.days ?? 0}} 天</span></div>
                 <div class="hero-knowledge"><div class="hero-knowledge-label">已获得测评证据的知识点</div>
                   <div class="hero-knowledge-value">{{ evidenceSummary?.observed_points ?? 0 }} <span class="hero-count-total">/ {{evidenceSummary?.approved_points ?? 0}}</span></div>
                   <div class="progress-track big"><span :style="{ width: percent(evidenceSummary?.observation_coverage) }"></span></div>
                   <div class="hero-knowledge-bottom"><span>证据覆盖 · 非掌握率</span><Activity :size="17" /></div></div>
-                <div class="hero-note note-b"><CheckCircle2 :size="16" /> 为每次进步留下记录</div>
+                <div class="hero-note note-b"><CheckCircle2 :size="16" /> 已改对 {{report?.insights?.behavior.recovered ?? 0}} 道错题</div>
               </div>
             </section>
 
@@ -515,22 +637,32 @@ onMounted(() => { void initialize() })
                 <div class="panel-heading"><div><p class="eyebrow">KNOWLEDGE TRACKING</p><h2>知识掌握情况</h2></div><button class="text-link" @click="navigate('report')">全部知识点 <ArrowRight :size="16" /></button></div>
                 <div v-if="sortedKnowledge.some(p => p.observations)" class="knowledge-preview">
                   <div v-for="point in sortedKnowledge.filter(p => p.observations).slice(0,4)" :key="point.knowledge_point_id" class="knowledge-item">
-                    <div class="knowledge-top"><strong :title="point.canonical_name">{{ point.canonical_name }}</strong><span :class="['mastery-text', masteryClass(point.p_mastery)]">{{ percent(point.p_mastery) }}</span></div>
-                    <div class="progress-track"><span :class="masteryClass(point.p_mastery)" :style="{ width: percent(point.p_mastery) }"></span></div>
-                    <div class="knowledge-meta"><span>{{ masteryLabel(point) }}</span><span>已练习 {{ point.observations }} 次</span></div>
+                    <div class="knowledge-top"><strong :title="point.canonical_name">{{ point.canonical_name }}</strong><span :class="['mastery-text', masteryClass(point.display_mastery)]">{{ experimentalPercent(point.display_mastery) }}</span></div>
+                    <div v-if="point.display_mastery != null" class="progress-track"><span :class="masteryClass(point.display_mastery)" :style="{ width: percent(point.display_mastery) }"></span></div>
+                    <div class="knowledge-meta"><span>{{ masteryLabel(point) }}</span><span>诊断 {{ point.observations }} 次 · {{ point.distinct_questions }} 题 · {{ point.practice_days }} 天</span></div>
                   </div>
                 </div>
                 <div v-else class="empty-preview"><div class="empty-preview-icon"><Target :size="25" /></div><strong>你的学习轨迹即将开始</strong><p>完成第一次练习后，这里会展示真实的答题记录和诊断覆盖情况。</p></div>
               </section>
               <section class="panel side-panel">
-                <div class="panel-heading"><div><p class="eyebrow">NEXT STEP</p><h2>继续学习</h2></div><div class="small-pill">推荐操作</div></div>
-                <div class="continue-illustration"><div class="continue-icon"><BookOpen :size="26" /></div><span class="continue-lines"></span><span class="continue-lines short"></span></div>
-                <div class="continue-body"><h3>{{ quiz?.status === 'active' ? '上次练习还未结束' : approvedCount ? '准备好开始了吗？' : '先准备几道练习题' }}</h3>
-                  <p v-if="quiz?.status === 'active'">已经完成 {{ quiz.answered }}/{{ quiz.total }} 道题，可以从上次的位置继续。</p>
-                  <p v-else-if="approvedCount">从 {{ currentCourse?.title }} 的已审核题库中出题，作答后即可查看解析。</p><p v-else>课程暂时没有已审核题目，请先完成 AI 出题和人工审核。</p>
-                  <button class="button button-primary continue-button" @click="navigate('practice')">{{ quiz?.status === 'active' ? '继续上次测评' : '前往练习' }} <ArrowRight :size="18" /></button>
-                  <button v-if="pendingCount || !approvedCount" class="text-link pending-hint qb-home-link" @click="openContentSection('questions')">{{ pendingCount ? pendingCount + ' 道题待审核 · 去处理' : '去生成并审核题目' }} <ArrowRight :size="15" /></button>
+                <div class="panel-heading"><div><p class="eyebrow">NEXT STEP</p><h2>复习路径</h2></div><div class="small-pill">前置优先</div></div>
+                <div v-if="report?.insights?.path.length" class="route-preview">
+                  <div v-for="(step,i) in report.insights.path.slice(0,3)" :key="step.id" class="route-stop">
+                    <span>{{i+1}}</span><div><strong>{{step.name}}</strong><p>{{step.reason}}</p>
+                      <StudySource v-if="step.source" :document-id="step.source.document_id" :type="step.source.media_type"
+                        :name="step.source.filename" :page="step.source.page" :excerpt="step.source.excerpt" />
+                    </div>
+                    <button v-if="step.available && quiz?.status!=='active'" type="button" class="text-link" :disabled="starting" :aria-label="'专项练习 '+step.name" @click="practiceStep(step)">练 {{Math.min(step.available,5)}} 题</button>
+                    <small v-else-if="!step.available">先阅读</small>
+                  </div>
+                  <button class="button button-outline continue-button" @click="navigate('report')">查看完整路径与依据 <ArrowRight :size="17"/></button>
                 </div>
+                <div v-else class="continue-body">
+                  <h3>{{approvedCount ? '选择练习题型' : '先准备几道练习题'}}</h3>
+                  <p>审核知识点后可根据前置关系和答题表现推荐复习顺序。</p>
+                  <button v-if="approvedCount" class="button button-primary continue-button" @click="navigate('practice')">前往练习 <ArrowRight :size="18"/></button>
+                </div>
+                <button v-if="pendingCount || !approvedCount" class="text-link pending-hint qb-home-link" @click="openContentSection('questions')">{{ pendingCount ? pendingCount + ' 道题待审核 · 去处理' : '去生成并审核题目' }}</button>
               </section>
             </div>
             <div class="small-footnote"><Lightbulb :size="16" /><span>首页展示的测评覆盖是已产生有效诊断记录的知识点数量，不是知识掌握率；BKT 模型参数尚未校准。</span></div>
@@ -549,11 +681,11 @@ onMounted(() => { void initialize() })
                     <label for="quiz-mode">练习模式</label>
                     <select id="quiz-mode" v-model="quizMode">
                       <option value="normal">普通练习 · 所有已审核题</option>
-                      <option value="adaptive">薄弱点优先 · 单知识点诊断题</option>
+                      <option value="adaptive">逐题自适应 · 单知识点诊断</option>
                       <option value="blind">候选题盲测 · 无需提前查看答案</option>
                     </select>
                     <p class="qb-hint" v-if="quizMode === 'adaptive'">
-                      优先安排尚缺少多样化作答证据的知识点；积累跨天多题记录后才参考未校准的 BKT 概率排序。
+                      每次提交后再选下一题，同等条件下优先覆盖本轮未满两题的知识点。答对尝试提高难度，答错尝试降低难度。优先未练题，实际难度取决于题库。
                       仅对已审核的单知识点单选/判断题建立 BKT 记录。可用诊断题 {{ quality?.latest_questions.approved_diagnostic ?? 0 }} 道。
                     </p>
                     <p class="qb-hint" v-if="quizMode === 'blind'">
@@ -610,11 +742,13 @@ onMounted(() => { void initialize() })
             <template v-else>
               <div class="quiz-layout">
                 <section class="quiz-main">
+                  <p v-if="isComplete && quiz.requested > quiz.total" class="qb-hint">剩余题目已不符合筛选条件，本轮提前结束。已保存全部作答。</p>
                   <div class="quiz-progress panel"><div class="quiz-progress-top"><span class="quiz-progress-title"><span class="pulse-dot"></span>{{ isComplete ? '本次练习已完成' : quiz.blind_pending ? '正在进行 · 候选题盲测（答案暂隐藏）' : '正在进行 · 正式练习' }}</span><strong>{{ quiz.answered }} <span>/ {{ quiz.total }} 题</span></strong></div>
                     <div class="progress-track big"><span :style="{ width: (quiz.total ? quiz.answered / quiz.total * 100 : 0) + '%' }"></span></div></div>
-                  <div v-if="isComplete" class="completion-banner"><div class="completion-icon"><Award :size="28" /></div><div><strong>本轮练习完成！</strong><span>客观题答对 {{quiz.correct ?? '—'}} / {{quiz.objective_total ?? quiz.total}} 题；{{ quiz.subjective_total ?? 0 }} 道简答题需自主核对。所有作答已保存。{{ quiz.blind_pending ? '候选答案未经人工确认，不计正式测评。' : '' }}</span></div><button class="button button-light" @click="quiz?.blind_pending ? chooseIndex(0) : navigate('report')">{{ quiz?.blind_pending ? '查看整套解析' : '查看报告' }} <ArrowRight :size="17" /></button></div>
+                  <div v-if="isComplete" class="completion-banner"><div class="completion-icon"><Award :size="28" /></div><div><strong>{{quiz.items[0]?.selection_reason?.startsWith('错题复练') ? '错题复练完成，已改对 ' + quiz.correct + ' 道' : '本轮练习完成！'}}</strong><span>客观题答对 {{quiz.correct ?? '—'}} / {{quiz.objective_total ?? quiz.total}} 题；{{ quiz.subjective_total ?? 0 }} 道简答题需自主核对。所有作答已保存。{{ quiz.blind_pending ? '候选答案未经人工确认，不计正式测评。' : '' }}</span></div><button class="button button-light" @click="quiz?.blind_pending ? chooseIndex(0) : navigate('report')">{{ quiz?.blind_pending ? '查看整套解析' : '查看报告' }} <ArrowRight :size="17" /></button></div>
                   <div v-if="currentItem" class="question-card panel">
                     <div class="question-head"><span class="type-tag"><FileQuestion :size="15" /> {{ ({single_choice:'单选题',multiple_choice:'多选题',true_false:'判断题',short_answer:'简答题'} as Record<string,string>)[currentItem.question_type] }}</span><span class="question-index">QUESTION {{ String(currentItem.position).padStart(2, '0') }}</span></div>
+                    <p v-if="quiz.mode === 'adaptive'" class="qb-hint">{{currentItem.selection_reason}} · 本题难度 {{currentItem.difficulty}} / 3</p>
                     <h2>{{ currentItem.stem }}</h2><p class="question-instruction">{{ currentItem.question_type === 'single_choice' ? '请选择一个最符合题意的答案' :
  currentItem.question_type === 'multiple_choice' ? '请选择所有正确答案（须完全匹配，不计部分分）' :
  currentItem.question_type === 'short_answer' ? '先根据理解写出答案，提交后再与参考要点核对' :
@@ -682,19 +816,31 @@ onMounted(() => { void initialize() })
                         </template>
                         <p v-if="gradingNotice" class="qb-hint">{{gradingNotice}}</p>
                       </div>
-                      <div v-if="latestMastery?.itemId === currentItem.quiz_item_id" class="mastery-change">
-                        <Activity :size="16" /> BKT 实验模型更新（参数未校准） <strong>{{ percent(latestMastery.before) }} → {{ percent(latestMastery.after) }}</strong>
-                      </div>
+                      <details v-if="currentResult.mastery" class="state-detail">
+                        <summary>已记入诊断 · 查看 BKT 的本次更新</summary>
+                        <p>模型内部估计从 {{experimentalPercent(currentResult.mastery.before)}} 更新至 {{experimentalPercent(currentResult.mastery.after)}}。单次变化不能确定掌握程度，请结合跨日练习和不同题目判断。</p>
+                      </details>
+                      <details v-if="currentResult.forecast" class="qb-hint forecast-detail">
+                        <summary v-if="currentResult.forecast.selection">本题答对概率 · {{forecastLabel(currentResult.forecast.selection.model, currentResult.forecast.selection.weight, currentResult.forecast.selection.policy, currentResult.forecast.selection.raw_share)}} 估计 {{(100 * currentResult.forecast.selection.probability).toFixed(2)}}%{{currentResult.forecast.selection.policy === livePolicy ? '' : '（旧版选模）'}}</summary>
+                        <summary v-else>本题答对概率 · v2 估计 {{(100 * currentResult.forecast.p_v2).toFixed(2)}}%（旧版记录）</summary>
+                        <p>个人历史只用本课程此前 {{currentResult.forecast.history_size}} 次有效诊断。{{currentResult.forecast.selection ? explanation(currentResult.forecast.selection, currentResult.forecast.history_size) : '当时尚未记录自动选模结果。'}}</p>
+                        <p v-if="currentResult.forecast.selection?.v5_probability != null && currentResult.forecast.selection.model !== 'v2'">同题对照预测为 v5 {{(100 * currentResult.forecast.selection.v5_probability).toFixed(2)}}%<template v-if="currentResult.forecast.selection.v6_probability != null">、v6 {{(100 * currentResult.forecast.selection.v6_probability).toFixed(2)}}%</template>。</p>
+                        <p>校准融合 v2 {{(100 * currentResult.forecast.p_v2).toFixed(2)}}%，共享 BKT {{(100 * currentResult.forecast.p_pooled).toFixed(2)}}%，
+                          历史正确率 {{(100 * currentResult.forecast.p_history).toFixed(2)}}%，固定参数 BKT {{(100 * currentResult.forecast.p_fixed).toFixed(2)}}%。</p>
+                        <p>概率只估计本题能否答对。单次作答无法判定哪种模型更准确，请查看学习报告中的累计误差。</p>
+                      </details>
                     </div>
+                    <QuestionTutor v-if="currentResult && !quiz.blind_pending && !currentItem.provisional"
+                      :key="currentItem.quiz_item_id" :item-id="currentItem.quiz_item_id" />
                     <div class="question-actions"><div class="answer-safety"><Lightbulb :size="17" /><span>{{ currentItem.answered
                           ? (currentResult ? '本题答案与解析已揭晓' : '已保存作答；全部完成后揭晓')
                           : (quiz.blind_pending ? '全卷提交前均不显示答案' : '提交前不会显示正确答案') }}</span></div>
                       <button v-if="!currentItem.answered" class="button button-primary submit-button" :disabled="!canAnswer" @click="submit"><LoaderCircle v-if="submitting" :size="18" class="spinning" /><Check v-else :size="18" />{{ submitting ? '正在保存答案…' : pendingRequest ? '重试提交答案' : '提交答案' }}</button>
-                      <button v-else class="button button-primary submit-button" @click="nextQuestion">{{ isComplete ? (quiz.blind_pending ? '查看下一题解析' : '查看学习报告') : '下一题' }} <ArrowRight :size="18" /></button>
+                      <button v-else class="button button-primary submit-button" :disabled="submitting" @click="nextQuestion">{{ isComplete ? (quiz.blind_pending ? '查看下一题解析' : '查看学习报告') : '下一题' }} <ArrowRight :size="18" /></button>
                     </div>
                   </div>
                   <p v-if="currentItem?.selection_reason" class="qb-hint">选题理由：{{ currentItem.selection_reason }}</p>
-                  <p v-if="currentItem && currentItem.answered && latestMastery === null" class="qb-hint">
+                  <p v-if="currentItem && currentItem.answered && !currentResult?.mastery" class="qb-hint">
                     {{ quiz.blind_pending
                       ? '候选题尚未人工审核：作答记录独立保存，答案仅供对照，不写入正式正确率和 BKT。'
                       : currentItem.question_type === 'short_answer'
@@ -724,12 +870,27 @@ onMounted(() => { void initialize() })
             @open-practice="navigate('practice')" />
           <KnowledgeGalaxy v-else-if="view === 'galaxy'" :key="courseId" :course-id="courseId"
             :course-name="currentCourse?.title || '课程'"
+            :available="report?.insights?.coverage.by_point" :active="quiz?.status==='active'" :busy="starting"
+            @focus="(id,amount)=>startGuided(amount,id)"
             @open-bank="openContentSection('questions')" @open-manage="openContentSection('knowledge')"
             @open-practice="navigate('practice')" />
           <AISettings v-else-if="view === 'settings'" :course-name="currentCourse?.title" />
           <div v-else class="view-stack">
             <div class="section-heading"><div><p class="eyebrow">LEARNING ANALYTICS</p><h1>学习报告<span class="heading-dot">.</span></h1><p class="section-description">发现学习中的进步，也正视尚未掌握的部分。</p></div>
               <button class="button button-outline button-small" @click="refresh"><RefreshCw :size="17" :class="{ spinning: refreshing }" /> 更新报告</button></div>
+            <div class="report-tools" v-if="report?.insights">
+            <div class="report-view" role="group" aria-label="选择报告版本">
+              <button v-for="(label,key) in audiences" :key="key" :aria-pressed="audience===key" @click="audience=key">{{label}}</button>
+            </div>
+            <button v-if="audience==='full'" type="button" class="text-link" @click="toPrediction">
+              查看下一题预测与算法对比 <ArrowRight :size="15" />
+            </button>
+            </div>
+            <LearningBrief v-if="audience!=='full' && report?.insights"
+              :course="currentCourse?.title ?? ''" :report="report" :data="report.insights"
+              :learner="learnerName" :audience="audience" />
+            <template v-else>
+            <h2 class="report-print-title">{{learnerName}}的学习报告　{{currentCourse?.title}}</h2>
             <section class="report-top-grid">
               <div class="panel report-feature"><div class="report-feature-heading"><div class="stat-icon white-icon"><Activity :size="23" /></div><span>测评证据覆盖 · 非掌握率</span></div>
                 <div class="report-big-value">{{ evidenceSummary?.observed_points ?? 0 }}<span> / {{ evidenceSummary?.approved_points ?? 0 }} 个知识点</span></div>
@@ -738,6 +899,9 @@ onMounted(() => { void initialize() })
               <div class="report-stat-stack"><div class="panel report-stat"><div class="stat-icon blue-bg"><ClipboardList :size="21" /></div><div><span>累计作答</span><strong>{{ report?.answered ?? 0 }} <small>道</small></strong></div></div>
                 <div class="panel report-stat"><div class="stat-icon orange-bg"><Target :size="21" /></div><div><span>累计正确率</span><strong>{{ percent(report?.accuracy) }}</strong></div></div></div>
             </section>
+            <LearningInsights v-if="report?.insights" :key="report.course_id" :data="report.insights"
+              :active="quiz?.status === 'active'" :busy="starting"
+              @practice="practiceStep" @review="startReview" @resume="navigate('practice')" @bank="openContentSection('questions')" />
             <section class="panel mastery-table-panel">
               <div class="panel-heading"><div><p class="eyebrow">PER KNOWLEDGE POINT</p><h2>知识点掌握分析</h2></div><span class="table-count">{{ report?.knowledge_points.length ?? 0 }} 个知识点</span></div>
               <div v-if="!report?.knowledge_points.length" class="empty-preview report-empty"><CircleHelp :size="30" /><strong>暂无知识点</strong><p>先从课件提取并审核知识点，再开始练习。</p></div>
@@ -756,10 +920,10 @@ onMounted(() => { void initialize() })
                   <div class="mastery-row-name"><div class="mastery-row-icon"><BookOpen :size="17" /></div><strong>{{ point.canonical_name }}</strong></div>
                   <div class="mastery-cell">
                     <span class="mastery-score" :class="masteryClass(point.display_mastery)" :title="point.evidence_level === 'limited' ? '样本不足，暂不使用模型数值衡量掌握情况' : '未经参数校准的 BKT 计算值'">
-                      {{ point.display_mastery !== null || revealExperimentalBkt ? percent(point.p_mastery) : '证据不足' }}
+                      {{ point.display_mastery !== null || revealExperimentalBkt ? experimentalPercent(point.p_mastery) : '证据不足' }}
                     </span>
                     <div v-if="point.display_mastery !== null || revealExperimentalBkt" class="progress-track">
-                      <span :class="masteryClass(point.p_mastery)" :style="{width: percent(point.p_mastery)}"></span>
+                      <span :class="masteryClass(point.display_mastery)" :style="{width: percent(point.p_mastery)}"></span>
                     </div>
                   </div>
                   <div class="mastery-row-count">
@@ -770,8 +934,11 @@ onMounted(() => { void initialize() })
                   <div><span class="mastery-status" :class="masteryClass(point.display_mastery)">{{ masteryLabel(point) }}</span></div>
                 </div></template>
             </section>
-            <div class="report-disclaimer"><AlertCircle :size="18" /><span>当前 BKT 仍使用未经数据校准的固定教学参数。至少 5 次诊断更新、3 道不同的题、跨 2 个日期，才展示该知识点的实验概率；这一阈值只是展示规则，不代表测评结果已获得科学验证。候选题、主观题、综合题不计 BKT。</span></div>
+            <div class="report-disclaimer"><AlertCircle :size="18" /><span>系统按你在本课程的诊断记录自动选择答对概率模型。掌握度估计沿用固定参数 BKT v1。至少 5 次诊断更新、3 道不同的题、跨 2 个日期，才展示该知识点的实验概率；这一阈值只是展示规则，不代表测评结果已获得科学验证。候选题、主观题、综合题不计 BKT。</span></div>
+            <PredictionAudit v-if="report?.insights" :key="'forecast-'+report.course_id"
+              id="prediction" :score="report.insights.scores" />
             <div class="report-bottom-action"><button class="button button-primary" @click="navigate('practice')">继续练习 <ArrowRight :size="18" /></button></div>
+            </template>
           </div>
         </template>
       </main>
@@ -779,3 +946,14 @@ onMounted(() => { void initialize() })
     </div>
   </div>
 </template>
+
+<style scoped>
+.report-tools {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+@media print { .report-tools {display:none} }
+.report-view {display:flex;gap:4px;border:1px solid #dae6eb;background:#eaf0f3;padding:4px;width:fit-content;max-width:100%;border-radius:13px;flex-wrap:wrap}
+.report-view button {border:0;font-size:13px;line-height:1.5;border-radius:9px;color:#455f70;font-weight:650;padding:8px clamp(9px,2vw,20px);background:transparent}
+.report-view button[aria-pressed=true] {color:#0a675f;background:white;box-shadow:0 2px 6px #15425e12}
+.state-detail,.forecast-detail {margin-top:12px;line-height:1.7;color:#445f6b;font-size:13px}
+.state-detail summary,.forecast-detail summary {cursor:pointer;font-weight:650;color:#0b6963}
+.state-detail p,.forecast-detail p {margin:8px 0}
+</style>

@@ -193,6 +193,10 @@ def test_pending_blind_trial_does_not_spoil_answers_or_change_mastery(env):
        json={"client_request_id":"blind-first-1000","response":
              "A" if first["question_type"]=="single_choice" else True})
     assert first_answer.status_code == 200, first_answer.text
+    assert http.post(f"/api/quiz-items/{first['quiz_item_id']}/tutor",
+                     json={"question":"解释答案"}).status_code == 409
+    info = http.get(f"/api/courses/{course}/learning-report").json()["insights"]
+    assert info["behavior"]["days"] == info["scores"]["n"] == 0
     assert first_answer.json()["deferred"] is True
     assert "correct_answer" not in first_answer.json()
     assert "is_correct" not in first_answer.json()
@@ -398,3 +402,184 @@ def test_quiz_filter_validation_and_pending_scope(env):
                      json={"client_request_id":"pending-filter-111", "response":"A"}).status_code == 200
     assert http.get(url, params={"source":"pending","unanswered_only":"true",
                                  "question_types":"single_choice"}).json()["available"] == 0
+
+
+def test_adaptive_direction_and_priority():
+    from knowtrace.adaptive import choose
+    rows = [dict(knowledge_point_id=k, difficulty=d, attempts=0)
+            for k in ["other", "parent", "current"] for d in [1, 2, 3]]
+    last = dict(primary_knowledge_point_id="current", difficulty=2, is_correct=True)
+    assert choose(rows, last)[0] == rows[-1]
+    last["is_correct"] = False
+    assert choose(rows, last)[0] == rows[-3]
+    assert choose(rows[:6], last, {"parent"})[0] == rows[3]
+
+
+def test_adaptive_resume_retry_focus_and_insights(env, monkeypatch):
+    http, db = env
+    course, kp, versions = seed(http)
+    approve(http, versions)
+    start = f"/api/courses/{course}/quiz-sessions"
+    opts = {"mode":"adaptive", "count":2, "focus_id":kp, "unanswered_only":True}
+    assert http.post(start,json={**opts, "focus_id":"missing"}).status_code == 409
+    session = http.post(start,json=opts).json()
+    assert session["total"] == 2 and len(session["items"]) == 1
+    url = "/api/quiz-sessions/" + session["id"]
+    first = session["items"][0]
+    item = "/api/quiz-items/" + first["quiz_item_id"]
+    ask = {"provider":"default", "question":"为什么？"}
+    assert http.post(item + "/tutor",json=ask).status_code == 409
+    payload = {"client_request_id":"first-item", "elapsed_ms":4000,
+               "response": False if first["question_type"] == "true_false" else "B"}
+    for _ in range(2):
+        assert http.post(item + "/answer",json=payload).status_code == 200
+    def generate(self, prompt, *, model):
+        assert QUOTE in prompt and "为什么" in prompt
+        return '{"answer":"先分析信号源。"}'
+    monkeypatch.setattr(FakeAI, "_generate", generate, raising=False)
+    result = http.post(item + "/tutor",json=ask).json()
+    assert result["source"]["page_start"] == 1 and "信号源" in result["answer"]
+    guide = http.post(item + "/tutor", json={"provider": "guide", "question": "课件出处在哪里？"}).json()
+    assert guide["source"] == result["source"] and "下方列出" in guide["answer"]
+    resumed = http.get(url).json()
+    assert resumed["answered"] == 1 and len(resumed["items"]) == 2
+    second = resumed["items"][1]
+    assert second["question_version_id"] != first["question_version_id"]
+    assert "答错" in second["selection_reason"]
+    assert "result" not in second
+    answer = True if second["question_type"] == "true_false" else "A"
+    assert http.post("/api/quiz-items/" + second["quiz_item_id"] + "/answer",
+                     json={"client_request_id":"second-item","response":answer}).is_success
+    assert http.get(url).json()["status"] == "completed"
+    report = http.get(f"/api/courses/{course}/learning-report").json()["insights"]
+    assert report["behavior"]["ms"] == 4000 and report["behavior"]["timed"] == 1
+    assert report["behavior"]["unresolved"] == 1
+    assert report["scores"]["n"] == 2
+    assert report["coverage"]["ready"] == 0 and report["path"][0]["available"] == 2
+    assert report["path"][0]["prediction"] is None
+    assert report["path"][0]["source"]["page"] == 1
+
+
+def test_replay_uses_pre_answer_state():
+    from knowtrace.forecast_log import analyze
+    event = {"parameters_json": '{"p_guess":0.2,"p_slip":0.1}', "p_before":.2, "is_correct":1,
+             "primary_knowledge_point_id":"x", "p_v2":None}
+    scores, _ = analyze([event])
+    assert scores["bkt"] == .4356 and scores["baseline"] == .25
+    assert scores["logged"]["n"] == 0
+    assert analyze([])[0]["bkt"] is None
+
+
+def test_skill_is_version_metadata_not_a_grade(env):
+    http, db = env
+    course,kp,versions = seed(http)
+    approve(http,versions)
+    item = http.post(f"/api/courses/{course}/quiz-sessions",json={"count":1}).json()["items"][0]
+    answer = True if item["question_type"] == "true_false" else "A"
+    http.post("/api/quiz-items/" + item["quiz_item_id"] + "/answer",
+              json={"client_request_id":"skill-check", "response":answer}).raise_for_status()
+    url = "/api/question-versions/" + item["question_version_id"]
+    assert http.put(url+"/skill",json={"skill":"hard"}).status_code == 422
+    http.put(url+"/skill",json={"skill":"reasoning"}).raise_for_status()
+    assert http.get(url).json()["skill"] == "reasoning"
+    def summary():
+        return http.get(f"/api/courses/{course}/learning-report").json()["insights"]
+    assert summary()["behavior"]["skills"][2] == {"skill":"reasoning","n":1,"correct":1,"unique":1}
+    http.put(url+"/skill",json={"skill":None}).raise_for_status()
+    assert summary()["behavior"]["skills"][3]["n"] == 1
+    assert summary()["scores"]["n"] == 1
+
+
+def test_pool_shrinks_without_losing_last_answer(env):
+    http, db = env
+    course, kp, versions = seed(http)
+    approve(http, versions)
+    session = http.post(f"/api/courses/{course}/quiz-sessions",
+                        json={"mode":"adaptive","count":2}).json()
+    first = session["items"][0]
+    with connect(db) as c:
+        c.execute("""UPDATE questions SET archived_at=CURRENT_TIMESTAMP
+            WHERE id IN (SELECT question_id FROM question_versions WHERE id<>?)""",
+            (first["question_version_id"],))
+    answer = True if first["question_type"] == "true_false" else "A"
+    http.post("/api/quiz-items/"+first["quiz_item_id"]+"/answer",
+              json={"response":answer,"client_request_id":"shrink-test"}).raise_for_status()
+    result = http.get("/api/quiz-sessions/"+session["id"]).json()
+    assert result["status"] == "completed" and result["requested"] == 2
+    assert result["answered"] == result["total"] == 1
+
+
+def test_demo_path_and_prediction(tmp_path):
+    from demo_course import build, simulate
+    db = build(tmp_path / "demo")
+    simulate(db)
+    with TestClient(create_app(db_path=db, storage_dir=tmp_path/"uploads")) as client:
+        report = client.get("/api/courses/demo/learning-report").json()
+        insights = report["insights"]
+        assert insights["behavior"]["days"] == 3
+        assert insights["scores"]["n"] == 14
+        assert insights["scores"]["models"] == insights["scores"]["logged"]["models"]
+        with connect(db) as conn:
+            sizes = conn.execute("""SELECT f.history_size FROM response_forecasts f
+                JOIN answer_records a ON a.id=f.answer_record_id ORDER BY a.answered_at""")
+            assert [r[0] for r in sizes] == list(range(14))
+        assert insights["coverage"]["ready"] == 4
+        assert [x["id"] for x in insights["path"]] == ["kp0","kp1","kp2","kp3"]
+        assert "前置" in insights["path"][0]["reason"]
+        assert [x["prediction"] is not None for x in insights["path"]] == [True,True,False,False]
+        assert report["evidence_summary"]["repeated_evidence_points"] == 2
+
+
+def test_error_patterns_and_unrecorded_time():
+    from knowtrace.learning_insights import summarize
+    rows = [dict(knowledge_point_id='a', primary_knowledge_point_id='a', question_id=q,
+                 answered_at='2026-01-01', is_correct=c, elapsed_ms=None, difficulty=1, skill=None)
+            for q,c in [('1',0),('1',0),('1',1),('2',0)]]
+    behavior, pending = summarize(rows)
+    assert behavior["repeat_errors"] == behavior["recovered"] == pending["a"] == 1
+    assert behavior["median_ms"] is None
+
+
+def test_logged_values_survive_retries_and_do_not_backfill(env):
+    from knowtrace.predictor import Learner, VERSION
+    http, db = env
+    course, kp, versions = seed(http)
+    approve(http, versions)
+    path = f"/api/courses/{course}"
+    start = path+"/quiz-sessions"
+    quiz = http.post(start,json={"count":2}).json()
+    items = quiz["items"]
+    assert all("result" not in r for r in items)
+    def answer(item, key, positive):
+        y = positive if item["question_type"] == "true_false" else ("A" if positive else "B")
+        r = http.post("/api/quiz-items/"+item["quiz_item_id"]+"/answer",
+                      json={"response":y,"client_request_id":key})
+        r.raise_for_status()
+        return r.json()
+    def stats():
+        return http.get(path+"/learning-report").json()["insights"]["scores"]
+    first = answer(items[0],"forecast-001",True)
+    with connect(db) as c:
+        # Emulate an upgrade from a database with one existing v1 event.
+        c.execute("DELETE FROM response_forecasts WHERE answer_record_id=?", (first["answer_id"],))
+    assert stats()["n"]==1 and stats()["logged"]["n"]==0
+    second = answer(items[1],"forecast-002",False)
+    assert answer(items[1],"forecast-002",False) == second
+    model = Learner()
+    model.observe(kp, True)
+    expected = model.predict(kp)
+    with connect(db) as c:
+        rows = c.execute("SELECT * FROM response_forecasts").fetchall()
+        assert len(rows)==1 and rows[0]["version"]==VERSION
+        assert rows[0]["history_size"]==1
+        for name in ("history","fixed","pooled","v2"):
+            assert rows[0]["p_"+name] == pytest.approx(expected[name])
+    detail = http.get("/api/quiz-sessions/"+quiz["id"]).json()["items"]
+    assert "forecast" not in detail[0]["result"] and "mastery" in detail[0]["result"]
+    assert detail[1]["result"]["forecast"]["p_v2"] == expected["v2"]
+    repeat = http.post(start,json={"count":1}).json()["items"][0]
+    assert not answer(repeat,"forecast-003",True)["diagnostic"]
+    report = stats()
+    assert report["n"]==2 and report["cold"]==1 and report["logged"]["n"]==1
+    assert report["logged"]["models"]["v2"]["brier"] == round(expected["v2"]**2,6)
+    assert report["logged"]["models"]["v2"]["auc"] is None

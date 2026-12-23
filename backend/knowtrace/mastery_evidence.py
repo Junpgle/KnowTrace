@@ -56,6 +56,14 @@ def evidence_level(*, observations: int, distinct_questions: int,
     return "limited"
 
 
+def repeated_points(db: sqlite3.Connection, learner: str, course_id: str) -> set[str]:
+    """One display rule across reports, paths and graph views."""
+    evidence = evidence_by_knowledge_point(db, learner, course_id, "bkt_v1")
+    return {key for key, row in evidence.items() if evidence_level(
+        observations=row["observations"], distinct_questions=row["distinct_questions"],
+        practice_days=row["practice_days"]) == "repeated"}
+
+
 def overview_stats(rows: list[dict]) -> dict:
     approved = [row for row in rows if row.get("review_status") == "approved"]
     observed = [row for row in approved if row.get("evidence_level") != "unobserved"]

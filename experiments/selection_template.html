@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>知迹 · 按课程与个人历史自动选模</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e7eeef;color:#183948;font:14px/1.65 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}main,nav{max-width:850px;margin:auto}
+.page{padding:40px 52px;background:white;margin:18px auto;border-radius:10px}
+nav,header,footer,.row,.legend{display:flex;align-items:center;justify-content:space-between;gap:12px}
+nav{margin:14px auto;flex-wrap:wrap}nav a{text-decoration:none}a{color:#076861;text-underline-offset:3px}
+header{font-size:12px;font-weight:650;color:#0a736a;letter-spacing:.8px;padding-bottom:10px;border-bottom:1px solid #b8d1d7}
+footer{margin-top:23px;border-top:1px solid #c5d9de;padding-top:10px;font-size:11.5px;color:#4d6977}
+h1,h2,h3,p{margin:0}h1{font-size:33px;line-height:1.3;letter-spacing:-.5px;margin:24px 0 12px}h2{font-size:26px;line-height:1.3;margin:21px 0 10px}
+h3{font-size:16px;line-height:1.4;margin:20px 0 8px}p{margin-bottom:10px}strong,.ink{color:#076d64}
+.lead{font-size:15px;color:#3f5b69}.muted,small{font-size:12.5px;color:#506c78;line-height:1.6}
+.statgrid{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin:17px 0}
+.stat{padding:16px 18px;background:#edf8f6;border-radius:8px}.stat p{margin:0}.stat strong{display:block;font-size:25px;line-height:1.45;margin:3px 0}
+.box{padding:13px 16px;background:#eff5f7;border-left:3px solid #297f82;margin:14px 0}
+.formula{padding:13px 18px;background:#143d4a;color:white;border-radius:7px;display:flex;justify-content:space-between;gap:16px;margin:14px 0;font-size:14px}
+.scroll{overflow:auto;margin:11px 0 14px}table{border-collapse:collapse;width:100%;font-size:12.8px;line-height:1.4}td,th{padding:7px 6px;border-bottom:1px solid #e3eaed;text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}thead th{background:#eef5f7;color:#436170;font-weight:600}tr.picked{background:#e3f6f1;color:#006259;font-weight:650}
+button,select{padding:6px 10px;border:1px solid #a9c7ce;border-radius:7px;background:white;font:inherit;color:#136459;cursor:pointer}
+.divider{border-top:1px solid #d7e4e6;padding-top:14px;margin-top:13px}.row{flex-wrap:wrap}.row h3{margin:0}.results{margin-top:19px}
+.legend{justify-content:flex-start;font-size:12px;flex-wrap:wrap;margin:10px 0;color:#38535e}
+.legend span:before{content:"";display:inline-block;width:9px;height:9px;background:var(--c);margin-right:6px;border-radius:50%}
+.trace{display:flex;gap:4px;align-items:center;margin:8px 0 13px}
+.trace span{display:block;min-width:0;flex:1;text-align:center;font-size:12px;line-height:26px;border-radius:4px;background:#e4eef8;color:#274f77}
+.trace .pooled{color:#00584d;background:#ccf0e5}.trace .off{color:#84979d;background:#eef2f3}
+input[type=range]{width:min(350px,100%);accent-color:#04695e}
+code{font:12px/1.65 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+pre{margin:8px 0 12px;padding:11px 14px;background:#eff5f7;white-space:pre-wrap;border-radius:6px}
+svg{display:block;width:100%;height:auto}#forest{min-width:610px}.good{color:#007467}.warn{color:#9a571d}
+@media screen and (max-width:680px){nav{padding:0 15px}.page{padding:24px 16px}.statgrid{grid-template-columns:1fr;gap:9px}.formula{flex-direction:column;gap:2px}h1{font-size:26px}h2{font-size:22px}th:first-child,td:first-child{position:sticky;left:0;background:#f2f7f9}tr.picked th{background:#e3f6f1}.trace{gap:2px}header{letter-spacing:0}.stat strong{font-size:22px}}
+@page{size:A4;margin:0}
+@media print{
+ *{print-color-adjust:exact;-webkit-print-color-adjust:exact}body{background:white;font-size:10.2pt}main{max-width:none}
+ .page{width:210mm;min-height:296mm;margin:0;position:relative;border-radius:0;padding:14mm 15mm 20mm;break-after:page}.page:last-child{break-after:auto}
+ footer{position:absolute;bottom:10mm;left:15mm;right:15mm}nav,.controls{display:none!important}.scroll{overflow:visible}
+ #scores td,#scores th,#uncertainty td,#uncertainty th{padding:5.5px 6px}
+ #uncertainty .scroll{margin:8px 0 10px}
+ #uncertainty h3{margin:15px 0 6px}
+ #uncertainty .box{margin:11px 0;padding:11px 14px}
+ a{text-decoration:none}.stat strong{font-size:23px}
+}
+</style></head><body>
+<nav><a href="#method">选模方法</a><a href="#scores">测试指标</a><a href="#uncertainty">差异与边界</a><a href="#example">课程演示</a><button onclick="print()">打印 / 保存 PDF</button></nav>
+<main>
+<section class="page" id="method">
+<header><span>知迹 · KnowTrace</span><span>智能应用系统设计　/　预测实验附录</span></header>
+<h1>按课程与个人历史自动选模</h1>
+<p class="lead">同一名学生在不同课程中的作答规律可能不同。系统用每门课已经完成的诊断，比较四个候选模型对下一题答对概率的预测误差，每题重新选择一次。</p>
+<div class="statgrid">
+ <div class="stat"><small>ASSISTments　／　40,661 次测试</small><strong>0.18909 → 0.18886</strong><p>始终使用 v2 与自动选模的 Brier</p></div>
+ <div class="stat"><small>Cognitive Tutor　／　2,913 次测试</small><strong>0.21385 → 0.21348</strong><p>始终使用 v2 与自动选模的 Brier</p></div>
+</div>
+<p>两组平均误差都略有下降。与 v2 相比，两项差值的 95% 区间都包含零。更明确的结果是，相比直接选历史第一名，加入小样本保护后误差更低，切换次数也更少。</p>
+<h3>每次选择都只使用以前的作答</h3>
+<p>令 n 为该学生在当前课程的有效诊断次数。模型 m 在第 i 题的答对概率为 pᵢ，实际结果 yᵢ 取 0 或 1。所有候选都在同一批作答上计分，即使某个模型当时没有被选中。</p>
+<div class="formula"><span>Brierₘ = ∑ (pᵢ − yᵢ)² / n</span><span>选模分数 = Brierₘ + cₘ / n</span><span>分数越低越好</span></div>
+<p>前 10 次使用校准融合 v2，同时积累误差。第 11 次起按调整后的分数选择，若相同则依下表顺序取第一项。随着 n 增大，各模型的保护项逐渐减小。</p>
+<div class="scroll"><table><thead><tr><th>候选模型</th><th>预测依据</th><th>常数 cₘ</th><th>n = 20 时的保护项</th></tr></thead>
+<tbody><tr><td>校准融合 v2</td><td>多项预测、公开训练集校准与个人残差</td><td>0.0</td><td>0.000</td></tr>
+<tr><td>共享 BKT</td><td>在同一课程的知识点间共享 24 组参数权重</td><td>0.2</td><td>0.010</td></tr>
+<tr><td>历史正确率</td><td>累计答对数加 1，除以作答数加 2</td><td>3.2</td><td>0.160</td></tr>
+<tr><td>固定参数 BKT</td><td>知识点的掌握概率、猜测率和失误率</td><td>6.2</td><td>0.310</td></tr></tbody></table></div>
+<h3>如何确定保护项</h3>
+<p>在两组验证集上比较 4 种历史范围、4 种预热长度、7 个基础常数和 5 种常数增量，共 560 组配置。以两组验证 Brier 的等权均值为目标，得到全历史、10 次预热、基础常数 0.2、增量 3。两组验证误差分别为 0.19199 和 0.22009。</p>
+<p class="muted">保护项是用于排序的经验设置，不能解释为置信水平。自动选模只改变答对概率预测。判分、掌握度更新和显示掌握度所需的证据仍沿用原规则。</p>
+<footer><span>KnowTrace　/　方法与选择依据</span><span>01　/　04</span></footer>
+</section>
+<section class="page" id="scores">
+<header><span>知迹 · KnowTrace</span><span>测试集　/　按学习者隔离</span></header>
+<h2>四个候选模型与两种选择策略</h2>
+<p>使用与原 BKT 对比实验相同的公开数据快照和分组。每组内的训练、验证、测试学习者互不重叠。测试学生从空状态开始，每答完一题才更新个人参数和各模型误差。</p>
+<div class="row controls"><label>样本范围　<select id="subset"><option value="all">全部测试作答</option><option value="cold">首次遇到知识点</option><option value="repeat">重复观测知识点</option><option value="after_warmup">第 11 次及以后</option></select></label><small>切换范围只改变统计样本，保留此前的个人历史。</small></div>
+<div id="tables"></div>
+<p class="muted">“直接选第一名”与自动选模均在前 10 题使用 v2。此后前者选择截至上一题 Brier 最低的模型，后者使用第 1 页的保护项。自动选模一行按每题当时的选择计分。</p>
+<h3>指标与解释</h3>
+<p>Brier 为概率的均方误差。Log Loss 使用自然对数，对过于自信的错误惩罚更大。AUC 表示区分正确与错误作答的能力。ECE 为 10 个等宽概率区间的加权校准偏差。宏平均 Brier 先在各学习者内取平均，再对人取平均。</p>
+<div class="box" id="reading"></div>
+<p class="muted">固定参数 BKT 和历史正确率在公开测试里都未被自动策略选中。四个候选的计算都可以在本地新课程运行，不需要新课程已包含在公开数据中。</p>
+<footer><span>KnowTrace　/　测试指标 · 箭头表示优选方向</span><span>02　/　04</span></footer>
+</section>
+<section class="page" id="uncertainty">
+<header><span>知迹 · KnowTrace</span><span>统计检验　/　按人配对</span></header>
+<h2>平均误差小幅下降，受益程度因人而异</h2>
+<p>对测试学习者有放回抽样 2,000 次，每次完整保留该学生的答题序列，并对两种方法使用相同抽样。图中点是逐题平均 Brier 的差值，线段是 95% 百分位区间。负值表示自动选模的误差更小。</p>
+<div class="scroll"><svg id="forest" viewBox="0 0 680 207" role="img" aria-label="自动选模相较两种策略的 Brier 差值及 95% 区间"></svg></div>
+<p class="muted">AS 指 ASSISTments，CT 指 Cognitive Tutor。两组相对直接选第一名的区间都在零的左侧，相对 v2 的区间均跨过零。区间以已训练的模型为条件，未计入重新训练或多重比较带来的不确定性。</p>
+<h3>和始终使用 v2 相比，哪些人的误差发生了变化</h3>
+<div class="scroll" id="users"></div>
+<p>共有 201 名测试学习者切换过模型，其中 77 人的 Brier 降低，124 人的 Brier 上升。受益人数和全体作答的平均改善衡量不同问题。少数较大的改善可以抵消更多较小的损失，因此不能把总体均值解释为多数学生都会受益。</p>
+<h3>切换次数与适用范围</h3>
+<div class="scroll" id="usage"></div>
+<p>两组数据共 43,574 次测试作答。保护策略比直接选第一名少切换 2,043 次。次数按同一学生相邻两题采用不同模型统计，每名学生的第一次选择不计作切换。</p>
+<div class="box">在原 13 种方法的对比中，按知识点拟合的 BKT 在 CT 上取得 0.20421，低于自动策略的 0.21348。该模型依赖训练学生对同一套知识点的作答，直接迁入新课程时缺少对应的训练记录。本次选模限定为系统能够本地运行并且已有可比记录的四个候选。</div>
+<p class="muted">测试数据用于评估已确定的规则，未用于本轮参数搜索。这两组测试人群已用于上一版 BKT 对比。后续应使用新增课程和真实归档继续验证，不能据此推断学习成绩会提高。</p>
+<footer><span>KnowTrace　/　区间、分组与边界</span><span>03　/　04</span></footer>
+</section>
+<section class="page" id="example">
+<header><span>知迹 · KnowTrace</span><span>系统验证　/　两门隔离模拟课程</span></header>
+<h2>同一个学习者，下一题可以用不同模型</h2>
+<p>通过正式测评接口写入两组模拟作答。每门课独立建立历史，展示的选模记录来自临时库。模拟数据用于验证程序行为，不参与训练或测试。</p>
+<div class="statgrid">
+ <div class="stat"><small>模拟课程一　／　计算机网络基础</small><strong>校准融合 v2</strong><p>完成 14 次诊断后，v2 的 Brier 为 0.24254，低于共享 BKT 的 0.24608。</p></div>
+ <div class="stat"><small>模拟课程二　／　数据结构</small><strong>共享 BKT</strong><p>完成 16 次诊断后，共享 BKT 的选模分数为 0.09491，低于 v2 的 0.09883。</p></div>
+</div>
+<div class="controls row"><label>课程　<select id="course"><option value="structures">数据结构</option><option value="demo">计算机网络基础</option></select></label>
+<input type="range" id="history" min="0" max="16" step="1" value="16" aria-label="已完成的诊断次数"></div>
+<h3 id="next" aria-live="polite"></h3>
+<div class="legend"><span style="--c:#5a86b6">校准融合 v2</span><span style="--c:#339a82">共享 BKT</span>方格编号为该课第几次诊断</div>
+<div class="trace" id="trace"></div>
+<div class="scroll" id="criteria"></div>
+<p class="muted" id="message"></p>
+<h3>如何在应用里核对</h3>
+<p>运行 <b>demo.command</b> 或 <b>python start.py --demo</b>，切换课程进入「学习报告」，展开「查看选模依据」。在「历史回放」和「实际归档」之间切换，核对样本量和每个模型的分数。继续做一道诊断题，提交后可以查看判分前选择的模型和四个概率。</p>
+<p>回放按时间重建缺失的预测。实际归档只比较当时确实保存了本版选模结果的诊断。旧作答可以为新选择提供证据，不会被补写为过去的实际选择。</p>
+<h3>复现实验</h3>
+<pre><code>PYTHONPATH=backend python -m experiments.selection --data data/bench --out data/auto
+PYTHONPATH=backend python -m experiments.verify_selection data/bench data/auto</code></pre>
+<p class="muted">安装、下载、校验和划分步骤见 <b>experiments/README.md</b>。数据来自 <a href="https://github.com/CAHLR/pyBKT-examples/tree/master/data">pyBKT 示例数据目录</a> 的 as.csv 与 ct.csv。候选概率版本 bkt_pool_v2，选择策略 brier_prefix_v1。全部指标及验证网格见 selection.csv 和 validation.csv。</p>
+<footer><span>KnowTrace　/　演示与复现</span><span>04　/　04</span></footer>
+</section>
+</main>
+<script>
+const data = /*DATA*/null
+const el = id => document.getElementById(id)
+const names = {auto:'自动选模',v2:'校准融合 v2',pooled:'共享 BKT',history:'历史正确率',fixed:'固定参数 BKT',raw:'直接选第一名'}
+const display = {as:'ASSISTments',ct:'Cognitive Tutor'}
+const n = x => x.toLocaleString('en-US')
+const fmt = (x,d=5) => x == null ? '—' : x.toFixed(d)
+const table = (columns, rows, selected='') => '<table><thead><tr>'+columns.map(m=>'<th>'+m+'</th>').join('')+
+ '</tr></thead><tbody>'+rows.map(([label,...row])=>'<tr class="'+(label===selected?'picked':'')+'"><th scope="row">'+label+'</th>'+
+ row.map(m=>'<td>'+m+'</td>').join('')+'</tr>').join('')+'</tbody></table>'
+const samples = Object.entries(data.datasets)
+function scores(part) {
+ el('tables').innerHTML=samples.map(([id,r])=>{
+  const s=r.metrics[part]
+  return '<div class="row results"><h3>'+display[id]+'</h3><small>'+n(s.users)+' 人　'+n(s.n)+' 次　答对 '+n(s.correct)+' 次</small></div>'+
+    '<div class="scroll">'+table(['模型或策略','Brier ↓','Log Loss ↓','AUC ↑','ECE ↓','宏平均 Brier ↓'],
+    Object.keys(names).map(k=>{const m=s.models[k];return [names[k],...[m.brier,m.logloss,m.auc,m.ece,m.macro_brier].map(v=>fmt(v))]}),names.auto)+'</div>'
+ }).join('')
+ el('reading').innerText={
+  all:'自动选模在两组测试上的 Brier 和 Log Loss 略低于 v2，AUC 略高，但 ECE 均有上升。优化平均平方误差并不保证每个概率区间的预测都更贴合实际。',
+  cold:'首次遇到知识点时仍可使用该学生在同一课程其他知识点的作答。在 Cognitive Tutor 这一子集上，自动选模的 Brier 略高于 v2。',
+  repeat:'在重复观测的知识点上，自动选模的 Brier 均略低于 v2。该子集的作答可能集中于练习较多的学习者。',
+  after_warmup:'从每人的第 11 次诊断起，规则才允许切换。此处排除了前 10 次共同使用 v2 的作答，保留了它们对个人历史的贡献。'
+ }[part]
+}
+el('subset').onchange=e=>scores(e.target.value)
+scores('all')
+const X = x => 118+(x+.007)*330/.008
+const text = (x,y,s,anchor='start',c='#385461',sz=12)=>'<text x="'+x+'" y="'+y+'" font-size="'+sz+'" text-anchor="'+anchor+'" fill="'+c+'">'+s+'</text>'
+const line = (x1,x2,y1,y2,c,w)=>'<line x1="'+x1+'" x2="'+x2+'" y1="'+y1+'" y2="'+y2+'" stroke="'+c+'" stroke-width="'+w+'" stroke-linecap="round"/>'
+let fig=text(1,15,'数据 / 参照')+text(287,15,'自动选模减去参照方法','middle')+text(679,15,'差值和 95% 区间','end')
+for(const x of [-.006,-.004,-.002,0]) fig+=line(X(x),X(x),27,177,x?'#dae6e9':'#829ba6',1)+text(X(x),197,x?fmt(x,3):'0','middle')
+let j=0
+for(const k of ['v2','raw']) for(const [id,d] of samples){
+ const [m,lo,hi]=d.ci[k].brier
+ const color=hi<0?'#007466':'#476f99', y=48+j++*36
+ fig+=text(1,y+4,id.toUpperCase()+' / '+(k==='v2'?'v2':'直接选第一名'))+
+   line(X(lo),X(hi),y,y,color,3)+'<circle cx="'+X(m)+'" cy="'+y+'" r="4.8" stroke="white" stroke-width="1.3" fill="'+color+'"/>'+
+   text(679,y+4,fmt(m,6)+' ['+fmt(lo,6)+', '+fmt(hi,6)+']','end',color,11.8)
+}
+el('forest').innerHTML=fig
+el('users').innerHTML=table(['测试人群','人数','误差降低','误差不变','误差上升','曾切换模型'],samples.map(([id,d])=>{
+ const u=d.vs_v2_users
+ return [display[id],d.metrics.all.users,u.better,u.equal,u.worse,d.switched_users]
+}))
+el('usage').innerHTML=table(['测试人群','选择 v2','选择共享 BKT','自动选模切换','直接选第一名切换'],
+ samples.map(([id,d])=>[display[id],n(d.usage.v2),n(d.usage.pooled),n(d.switches),n(d.raw_switches)]))
+const slider=el('history')
+function example(key,size){
+ const states=data.demo[key], state=states[size]
+ const course=key==='demo'?'计算机网络基础':'数据结构'
+ el('next').textContent=course+'已完成 '+size+' 次诊断，下一题用'+names[state.model]
+ el('trace').innerHTML=states.slice(0,-1).map((s,i)=>'<span class="'+(i<size?s.model:'off')+'" title="'+(i<size?names[s.model]:'未作答')+'">'+(i+1)+'</span>').join('')
+ el('criteria').innerHTML=table(['候选模型','历史 Brier','保护项','选模分数'],Object.entries(state.criteria).map(([m,r])=>
+    [names[m],fmt(r.brier),size?fmt(r.cost/size):'—',fmt(r.adjusted)]),names[state.model])
+ el('message').innerText=state.reason==='warmup'?'尚在前 10 次的观察期，继续选择 v2。':state.reason==='guard'?'历史误差最低的是'+names[state.leader]+'，加入保护项之后，'+names[state.model]+'的分数最低。':
+  '当次比较使用这门课程的前 '+size+' 条记录。'+names[state.model]+'的历史误差和选模分数均最低。'
+}
+el('course').onchange=()=>{slider.max=data.demo[el('course').value].length-1;slider.value=slider.max;update()}
+const update=()=>example(el('course').value,+slider.value)
+slider.oninput=update
+update()
+window.addEventListener('beforeprint',()=>{scores('all'); example('structures',16)})
+window.addEventListener('afterprint',()=>{scores(el('subset').value);update()})
+</script></body></html>

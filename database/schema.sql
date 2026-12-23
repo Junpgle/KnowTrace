@@ -336,6 +336,8 @@ CREATE TABLE IF NOT EXISTS quiz_items (
     UNIQUE(session_id, position),
     UNIQUE(session_id, question_version_id)
 );
+CREATE INDEX IF NOT EXISTS idx_quiz_items_primary ON quiz_items(primary_knowledge_point_id);
+CREATE INDEX IF NOT EXISTS idx_quiz_items_version ON quiz_items(question_version_id);
 
 CREATE TABLE IF NOT EXISTS answer_records (
     id TEXT PRIMARY KEY,
@@ -423,6 +425,47 @@ CREATE TABLE IF NOT EXISTS short_answer_evaluations (
     feedback TEXT NOT NULL DEFAULT '',
     provider TEXT,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+-- Only new adaptive sessions have a plan. Legacy sessions retain their fixed items.
+CREATE TABLE IF NOT EXISTS adaptive_plans (
+    session_id TEXT PRIMARY KEY REFERENCES quiz_sessions(id) ON DELETE CASCADE,
+    requested INTEGER NOT NULL CHECK(requested BETWEEN 1 AND 20),
+    types_json TEXT,
+    unanswered_only INTEGER NOT NULL CHECK(unanswered_only IN (0,1)),
+    focus_id TEXT REFERENCES knowledge_points(id)
+);
+
+-- A reviewer can annotate a version without editing the published question.
+CREATE TABLE IF NOT EXISTS question_skills (
+    version_id TEXT PRIMARY KEY REFERENCES question_versions(id) ON DELETE CASCADE,
+    skill TEXT NOT NULL CHECK(skill IN ('recall','application','reasoning'))
+);
+
+-- Retrospective replays never enter this table. Log only a real diagnostic
+-- transaction's prior probabilities, before the new observation enters BKT.
+CREATE TABLE IF NOT EXISTS response_forecasts (
+    answer_record_id TEXT NOT NULL REFERENCES answer_records(id) ON DELETE RESTRICT,
+    version TEXT NOT NULL,
+    history_size INTEGER NOT NULL CHECK (history_size >= 0),
+    p_fixed REAL NOT NULL CHECK (p_fixed BETWEEN 0 AND 1),
+    p_history REAL NOT NULL CHECK (p_history BETWEEN 0 AND 1),
+    p_pooled REAL NOT NULL CHECK (p_pooled BETWEEN 0 AND 1),
+    p_v2 REAL NOT NULL CHECK (p_v2 BETWEEN 0 AND 1),
+    PRIMARY KEY (answer_record_id, version)
+);
+
+-- A saved choice requires the complete set of same-version pre-response
+-- forecasts. Never infer a historical choice from today's preferred model.
+CREATE TABLE IF NOT EXISTS forecast_choices (
+    answer_record_id TEXT NOT NULL,
+    version TEXT NOT NULL,
+    policy TEXT NOT NULL,
+    selected_model TEXT NOT NULL CHECK (selected_model IN ('fixed','history','pooled','v2')),
+    basis_json TEXT NOT NULL,
+    PRIMARY KEY (answer_record_id, version),
+    FOREIGN KEY (answer_record_id, version)
+        REFERENCES response_forecasts(answer_record_id, version) ON DELETE CASCADE
 );
 
 
